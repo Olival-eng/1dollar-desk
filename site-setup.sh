@@ -1,0 +1,81 @@
+#!/bin/bash
+# usage: bash site-setup.sh <installer-download-URL>
+set -e
+URL="$1"
+ROOT="${SITE_ROOT:-/var/www/1dollardesk}"
+CADDYFILE="${CADDYFILE:-/etc/caddy/Caddyfile}"
+SRC="${SRC_EXE:-/tmp/1dollar-desk-setup.exe}"
+WANT="3640acf2ee4989746e2eeaf1d8c17fa149e14ce363c071e071a23513cf770ba1"
+if [ -n "$URL" ]; then rm -f "$SRC"; curl -fL --retry 3 -o "$SRC" "$URL"; fi
+if [ ! -f "$SRC" ]; then echo "ERROR: no installer. Run: bash site-setup.sh <URL>"; exit 1; fi
+GOT=$(sha256sum "$SRC" | cut -d' ' -f1)
+if [ "$GOT" != "$WANT" ]; then echo "ERROR: checksum mismatch (wrong or incomplete file)"; exit 1; fi
+mkdir -p "$ROOT/download"
+mv "$SRC" "$ROOT/download/1dollar-desk-setup.exe"
+base64 -d <<'B64' | gunzip > "$ROOT/index.html"
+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
+B64
+chmod 755 "$ROOT" "$ROOT/download"; chmod 644 "$ROOT/index.html" "$ROOT/download/1dollar-desk-setup.exe"
+if [ -f "$CADDYFILE" ] && [ -z "$SKIP_CADDY" ]; then cp "$CADDYFILE" "$CADDYFILE.bak"; fi
+base64 -d <<'B64' | gunzip > "$CADDYFILE.new"
+H4sIAK36IGsC/22Pz0rDQBDGz9mnGPCilXQbL5aehFaPKuJBT2VJtmYx2Q27a2MoBQvFg1URvIhE
+RCj00kORgj5TN30HE/8WKQNzmPm+3zezAphqF7vE8xJcL3qLBRRg1TGDsXkem5tJdjWc98Y1yAbp
+7O3d9O/MqAdZPzWvfViH7PJ6NkmxGQyzx6l5Sc19CvPbh+xpmo0u1pBiJ5wEZccTQUCkR9Vp2RUh
+dJAlaZtKRZuRFOcJOBub5UpeTq1aqVZQF6E4jpfbPCbB1zpSNYz/CTpnknUhojIknHJdYJYhhNBQ
+AtwmEucpixBkFe83FZX5ccjyKfGoLDzWkV0XXOdQ+zCJqL0XaSa4Ai4UZ61WLjigLSollfa+CJib
+5Btbfo8+7TuShH++xvbuMbK6yNpiXGkSBHlMRLQP2BMxDwTxcOk3f0Hzc0SDqUgoVsCAaE1cP/x6
++APNE7Q10QEAAA==
+B64
+mv "$CADDYFILE.new" "$CADDYFILE"
+if command -v caddy >/dev/null && [ -z "$SKIP_CADDY" ]; then caddy validate --config "$CADDYFILE" --adapter caddyfile && systemctl reload caddy; fi
+echo "== SITE DONE =="
