@@ -37,12 +37,7 @@ if not exist node_modules (
 call npx electron-builder --win dir --x64
 if errorlevel 1 goto :fail
 
-echo [2/5] exe 에 제작사/버전/아이콘 정보 넣는 중 (rcedit)...
-if not exist node_modules\rcedit (
-  echo       rcedit 이 없어 먼저 받습니다...
-  call npm install --no-save rcedit@4
-  if errorlevel 1 goto :fail
-)
+echo [2/5] exe 에 제작사/버전/아이콘 정보 넣는 중...
 node build\set-exe-info.js dist\win-unpacked\1dollar-desk.exe
 if errorlevel 1 goto :fail
 cd ..
