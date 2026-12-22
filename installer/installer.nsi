@@ -26,6 +26,10 @@ BrandingText "${APPNAME} ${VERSION}"
 !define MUI_ICON "win-unpacked\icon.ico"
 !define MUI_UNICON "win-unpacked\icon.ico"
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
+; 설치 첫 화면: 사기 주의 안내
+!define MUI_WELCOMEPAGE_TITLE "누가 시켜서 설치하는 거라면 사기입니다"
+!define MUI_WELCOMEPAGE_TEXT "이 프로그램으로 접속한 사람은 내 PC 화면을 보고 마우스와 키보드를 마음대로 쓸 수 있습니다.$\r$\n$\r$\n은행, 경찰, 검찰, 금융감독원, 고객센터는 원격 제어 프로그램 설치를 요구하지 않습니다. 전화나 문자로 설치하라는 말을 들었다면 [취소]를 누르고 전화를 끊으세요.$\r$\n$\r$\n피해가 의심되면 경찰청 112에 신고하세요.$\r$\n$\r$\n내가 직접 쓰려고 설치하는 경우에만 [다음]을 누르세요."
+!insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_COMPONENTS
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
