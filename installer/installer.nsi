@@ -15,7 +15,15 @@
 !define FWRULE "1dollar-desk"
 
 Name "${APPNAME}"
-OutFile "1dollar-desk-setup-${VERSION}.exe"
+; /DWIN7 을 넘기면 Windows 7·임베디드용 (Electron 22, 32비트. 32비트와 64비트 Windows 모두 설치됨)
+!ifdef WIN7
+  !define SRC "win7-unpacked"
+  !define OUT "1dollar-desk-setup-win7-${VERSION}.exe"
+!else
+  !define SRC "win-unpacked"
+  !define OUT "1dollar-desk-setup-${VERSION}.exe"
+!endif
+OutFile "${OUT}"
 InstallDir "$PROGRAMFILES64\${APPDIR}"
 RequestExecutionLevel admin
 SetCompressor /SOLID lzma
@@ -23,8 +31,10 @@ BrandingText "${APPNAME} ${VERSION}"
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
-!define MUI_ICON "win-unpacked\icon.ico"
-!define MUI_UNICON "win-unpacked\icon.ico"
+!include "WinVer.nsh"
+!include "x64.nsh"
+!define MUI_ICON "${SRC}\icon.ico"
+!define MUI_UNICON "${SRC}\icon.ico"
 !define MUI_FINISHPAGE_NOREBOOTSUPPORT
 ; 설치 첫 화면: 사기 주의 안내
 !define MUI_WELCOMEPAGE_TITLE "누가 시켜서 설치하는 거라면 사기입니다"
@@ -45,9 +55,33 @@ VIAddVersionKey /LANG=1042 "LegalCopyright" "Copyright (C) 2026 ${COMPANY}"
 VIAddVersionKey /LANG=1042 "FileDescription" "${APPNAME} 설치 프로그램"
 VIAddVersionKey /LANG=1042 "FileVersion" "${VERSION}"
 VIAddVersionKey /LANG=1042 "ProductVersion" "${VERSION}"
-VIAddVersionKey /LANG=1042 "OriginalFilename" "1dollar-desk-setup-${VERSION}.exe"
+VIAddVersionKey /LANG=1042 "OriginalFilename" "${OUT}"
+
+; 32비트 Windows 에는 64비트용 폴더와 레지스트리가 따로 없음
+!macro SetArch
+  ${If} ${RunningX64}
+    SetRegView 64
+    StrCpy $INSTDIR "$PROGRAMFILES64\${APPDIR}"
+  ${Else}
+    StrCpy $INSTDIR "$PROGRAMFILES32\${APPDIR}"
+  ${EndIf}
+!macroend
 
 Function .onInit
+  ; 이 PC에서 실행되지 않는 버전이면 설치하지 않고 이유를 알림
+  ${IfNot} ${AtLeastWin7}
+    MessageBox MB_ICONSTOP "이 PC의 Windows(XP, Vista 또는 같은 세대의 임베디드)는 지원하지 않습니다.$\r$\nWindows 7 이상에서 설치해 주세요." /SD IDOK
+    SetErrorLevel 1150
+    Quit
+  ${EndIf}
+!ifndef WIN7
+  ${IfNot} ${AtLeastWin10}
+  ${OrIfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "이 설치 파일은 Windows 10/11 64비트용입니다.$\r$\n이 PC에는 'Windows 7·임베디드용' 설치 파일(1dollar-desk-setup-win7)을 받아 설치해 주세요." /SD IDOK
+    SetErrorLevel 1150
+    Quit
+  ${EndIf}
+!endif
   UserInfo::GetAccountType
   Pop $0
   ${If} $0 != "admin"
@@ -55,7 +89,7 @@ Function .onInit
     SetErrorLevel 740
     Quit
   ${EndIf}
-  SetRegView 64
+  !insertmacro SetArch
   SetShellVarContext all
   ; 실행 중이면 덮어쓰기가 실패하므로 종료하고 완전히 끝날 때까지 기다림
   nsExec::Exec 'taskkill /F /IM ${EXE}'
@@ -75,7 +109,7 @@ Section "1달러데스크 (필수)" SecMain
   SetShellVarContext all
 
   SetOutPath "$INSTDIR"
-  File /r "win-unpacked\*.*"
+  File /r "${SRC}\*.*"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateShortcut "$DESKTOP\${APPNAME}.lnk" "$INSTDIR\${EXE}" "" "$INSTDIR\icon.ico"
@@ -98,11 +132,16 @@ Section "1달러데스크 (필수)" SecMain
 
   ; 설치가 끝나면 자동으로 다시 실행. explorer 를 거쳐 관리자 권한이 아닌 보통 권한으로 실행한다
   ; (관리자 권한으로 뜨면 탐색기에서 앱 창으로 파일을 끌어다 놓을 수 없음)
-  Exec '"$WINDIR\explorer.exe" "$INSTDIR\${EXE}"'
+  ${If} ${FileExists} "$WINDIR\explorer.exe"
+    Exec '"$WINDIR\explorer.exe" "$INSTDIR\${EXE}"'
+  ${Else} ; 탐색기를 뺀 임베디드 Windows
+    Exec '"$INSTDIR\${EXE}"'
+  ${EndIf}
 SectionEnd
 
 Section "윈도우 시작할 때 자동 실행 (원격 PC에 권장)" SecAuto
-  WriteRegStr HKLM "${RUNKEY}" "1dollar-desk" '"$INSTDIR\${EXE}"'
+  ; --hidden: PC 켤 때는 창 없이 트레이 아이콘만 (바로가기로 켜면 창이 보임)
+  WriteRegStr HKLM "${RUNKEY}" "1dollar-desk" '"$INSTDIR\${EXE}" --hidden'
 SectionEnd
 
 Section "-NoAuto"
@@ -113,7 +152,9 @@ Section "-NoAuto"
 SectionEnd
 
 Function un.onInit
-  SetRegView 64
+  ${If} ${RunningX64}
+    SetRegView 64
+  ${EndIf}
   SetShellVarContext all
 FunctionEnd
 

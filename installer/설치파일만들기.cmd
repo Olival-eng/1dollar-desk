@@ -37,8 +37,14 @@ if not exist node_modules (
 call npx electron-builder --win dir --x64
 if errorlevel 1 goto :fail
 
+echo       윈도우 7·임베디드용도 묶는 중 (Electron 22, 32비트. 처음 한 번은 약 90MB를 내려받습니다)...
+call npx electron-builder --win dir --ia32 -c.electronVersion=22.3.27 -c.directories.output=dist-win7
+if errorlevel 1 goto :fail
+
 echo [2/5] exe 에 제작사/버전/아이콘 정보 넣는 중...
 node build\set-exe-info.js dist\win-unpacked\1dollar-desk.exe
+if errorlevel 1 goto :fail
+node build\set-exe-info.js dist-win7\win-ia32-unpacked\1dollar-desk.exe
 if errorlevel 1 goto :fail
 cd ..
 
@@ -47,20 +53,30 @@ if exist deploy\win-unpacked rmdir /s /q deploy\win-unpacked
 xcopy /e /i /q app\dist\win-unpacked deploy\win-unpacked >nul
 if errorlevel 1 goto :fail
 copy /y app\build\icon.ico deploy\win-unpacked\ >nul
+if exist deploy\win7-unpacked rmdir /s /q deploy\win7-unpacked
+xcopy /e /i /q app\dist-win7\win-ia32-unpacked deploy\win7-unpacked >nul
+if errorlevel 1 goto :fail
+copy /y app\build\icon.ico deploy\win7-unpacked\ >nul
 
 echo [4/5] 설치 파일 만드는 중 (NSIS)...
 cd deploy
 %NSIS% /V2 /INPUTCHARSET UTF8 /DVERSION=%VER% installer.nsi
+if errorlevel 1 goto :fail
+%NSIS% /V2 /INPUTCHARSET UTF8 /DVERSION=%VER% /DWIN7 installer.nsi
 if errorlevel 1 goto :fail
 cd ..
 
 echo [5/5] 결과 확인...
 set EXE=deploy\1dollar-desk-setup-%VER%.exe
 if not exist "%EXE%" goto :fail
+set EXE7=deploy\1dollar-desk-setup-win7-%VER%.exe
+if not exist "%EXE7%" goto :fail
 for %%F in ("%EXE%") do set SIZE=%%~zF
 echo.
 echo ==========================================
-echo  완성!  %EXE%
+echo  완성!  %EXE%   (Windows 10/11)
+echo         %EXE7%   (Windows 7, 임베디드)
+echo  아래는 Windows 10/11 파일 정보입니다.
 echo  크기: %SIZE% 바이트
 echo  SHA-256:
 for /f "skip=1 tokens=*" %%H in ('certutil -hashfile "%EXE%" SHA256 ^| findstr /v "CertUtil"') do echo    %%H
