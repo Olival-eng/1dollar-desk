@@ -318,8 +318,9 @@ FBuWOjVqrNOIjlcPES9Sint8H/ecNz2vujBmITGnNAwHRPFs+7zx7y5FWUb9U3GhWQ0D1KAk3cmi
 Q01cko+5bPwvyj90RO/WswwAAA==
 B64
 chmod 755 "$ROOT" "$ROOT/download"; chmod 644 "$ROOT/index.html" "$ROOT/en.html" "$ROOT/old.html" "$ROOT/download/1dollar-desk-setup.exe" "$ROOT/download/1dollar-desk-setup.zip"
-if [ -f "$CADDYFILE" ] && [ -z "$SKIP_CADDY" ]; then cp "$CADDYFILE" "$CADDYFILE.bak"; fi
-base64 -d <<'B64' | gunzip > "$CADDYFILE.new"
+# 웹서버(Caddy) 설정: 이 서버에 있는 다른 주소(예: pos.1dollardesk.com)의 설정은 그대로 두고 아래 우리 주소만 갱신한다
+if [ -L "$CADDYFILE" ]; then CADDYFILE=$(readlink -f "$CADDYFILE"); fi
+base64 -d <<'B64' | gunzip > "$CADDYFILE.site"
 H4sIAAAAAAAC/42TUW8SQRDHn+8+xaR9aat3BzXahicM1fhUiWKssYZsuAUuHreXvbWUIEmrxJCC
 BqO1pILWBFNieLhUEnnoJ2KX7+DeFRS1WnPJPsz+5z8785ubBwOzjJFBplkyEsGZtWwMsBDl9T7/
 2OcvfbHXHe/2YyDq7dG3Ia82+fEuiGqbn1ThEogXjZHfNni9Kw4H/FObv2nD+FVLdAbieGdR9ayc
@@ -332,7 +333,103 @@ lbwL4sAfnfgSFoj9GvDmEYia1H+oiXeDcMggkcLIr/J6b7w/Q5Z/PgX+dSAO+iC6DR34sxbvDYML
 pv4wEn20OCfHhxxTLnNoEDD8J3gl7qIcltjYOSDk2hWpxaRXKDKko55nBVve/LIwU2IXbstEl5Dg
 cKilxA5WxmOE4nAxJo8vXyz+n3/iSmQ5cK2o3wFCRY8L8QMAAA==
 B64
-mv "$CADDYFILE.new" "$CADDYFILE"
-if command -v caddy >/dev/null && [ -z "$SKIP_CADDY" ]; then caddy validate --config "$CADDYFILE" --adapter caddyfile && systemctl reload caddy; fi
+if ! python3 - "$CADDYFILE" "$CADDYFILE.site" > "$CADDYFILE.new" <<'PY'
+import os, re, sys
+cur_path, site_path = sys.argv[1:]
+sys.stdout.reconfigure(encoding="utf-8")
+
+def die(msg):
+    sys.exit("ERROR: " + msg)
+
+def code(line):
+    # 주석을 뺀 내용 (Caddy 는 빈칸 뒤의 # 부터 주석으로 봄)
+    return re.sub(r"(^|\s)#.*$", "", line).strip()
+
+def parse(text):
+    """맨 바깥 줄은 ("text", 줄), { } 블록은 ("block", 머리말, 줄들) 로 나눈다."""
+    out, head, block, depth = [], [], None, 0
+    for line in text.splitlines():
+        c = code(line)
+        if block is None:
+            if c.endswith("{") and (c == "{" or c[-2].isspace()):
+                block, depth = head + [line], 1
+                title = " ".join(code(x) for x in block)[:-1].strip()
+                head = []
+            elif c.endswith(","):
+                head.append(line)          # 주소가 여러 줄에 걸친 경우
+            else:
+                out += [("text", x) for x in head + [line]]
+                head = []
+        else:
+            block.append(line)
+            if c == "}":
+                depth -= 1
+                if depth == 0:
+                    out.append(("block", title, block)); block = None
+            elif c.endswith("{") and (c == "{" or c[-2].isspace()):
+                depth += 1
+    if block is not None or head:
+        die("웹서버 설정의 { } 짝을 알아볼 수 없어 바꾸지 않았습니다")
+    return out
+
+def addrs(title):
+    return [a for a in re.split(r"[,\s]+", title) if a]
+
+def norm(a):
+    a = a.lower().rstrip("/")
+    scheme = "http" if a.startswith("http://") or a.endswith(":80") else "https"
+    return scheme, re.sub(r":(80|443)$", "", re.sub(r"^https?://", "", a))
+
+site = open(site_path, encoding="utf-8").read()
+items = parse(site)
+ours = {norm(a) for it in items if it[0] == "block" for a in addrs(it[1])}
+our_text = {it[1].strip() for it in items if it[0] == "text"} - {""}
+
+old = open(cur_path, encoding="utf-8-sig").read() if os.path.exists(cur_path) else ""
+keep, names = [], []
+for it in parse(old):
+    if it[0] == "text":
+        if it[1].strip() not in our_text:
+            keep.append(it[1])
+        continue
+    _, title, lines = it
+    if not title or title.startswith("("):  # 전역 설정, 스니펫
+        keep += lines
+        continue
+    rest = [a for a in addrs(title) if norm(a) not in ours]
+    if not rest:
+        continue                            # 우리 주소만 있는 블록: 새것으로 바꿈
+    if len(rest) != len(addrs(title)):      # 남의 주소와 섞여 있으면 우리 주소만 뺌
+        n = next(i for i, x in enumerate(lines) if code(x).endswith("{"))
+        lines = [", ".join(rest) + " {"] + lines[n + 1:]
+    keep += lines
+    names += rest
+
+kept = re.sub(r"\n{3,}", "\n\n", "\n".join(keep)).strip()
+print((kept + "\n\n" if kept else "") + site.strip())
+if names:
+    print("그대로 둔 다른 주소: " + ", ".join(names), file=sys.stderr)
+PY
+then rm -f "$CADDYFILE.new" "$CADDYFILE.site"; echo "홈페이지 파일은 올렸지만 웹서버 설정은 건드리지 않았습니다."; exit 1; fi
+rm -f "$CADDYFILE.site"
+if [ -f "$CADDYFILE" ] && cmp -s "$CADDYFILE" "$CADDYFILE.new"; then
+  rm -f "$CADDYFILE.new"
+else
+  # 새 설정을 먼저 검사하고, 통과했을 때만 바꾼다
+  if command -v caddy >/dev/null && [ -z "$SKIP_CADDY" ] && ! caddy validate --config "$CADDYFILE.new" --adapter caddyfile; then
+    rm -f "$CADDYFILE.new"
+    echo "ERROR: 새 웹서버 설정이 검사를 통과하지 못해 원래 설정을 그대로 두었습니다. (홈페이지 파일은 올렸습니다)"; exit 1
+  fi
+  BAK=""
+  if [ -f "$CADDYFILE" ]; then
+    BAK="$CADDYFILE.bak.$(date +%Y%m%d-%H%M%S)"; cp -p "$CADDYFILE" "$BAK"; echo "이전 웹서버 설정 백업: $BAK"
+    chmod --reference="$CADDYFILE" "$CADDYFILE.new"; chown --reference="$CADDYFILE" "$CADDYFILE.new"
+  fi
+  mv "$CADDYFILE.new" "$CADDYFILE"
+  if command -v caddy >/dev/null && [ -z "$SKIP_CADDY" ] && ! systemctl reload caddy; then
+    if [ -n "$BAK" ]; then cp -p "$BAK" "$CADDYFILE"; fi
+    echo "ERROR: 웹서버가 새 설정을 받아들이지 않아 원래 설정으로 되돌렸습니다. 확인: sudo journalctl -u caddy -n 30"; exit 1
+  fi
+fi
 if [ -z "$GOT7" ]; then echo "주의: 최신 릴리스에 1dollar-desk-setup-win7-<버전>.exe 가 없어 Windows 7·32비트용 다운로드를 숨겼습니다. 같은 릴리스에 올린 뒤 다시 실행하세요."; fi
 echo "== SITE DONE: 버전 $VER, 약 ${SIZE_MB}MB, SHA-256 $GOT =="
