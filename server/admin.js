@@ -36,7 +36,7 @@ function call(method, path, body) {
   else if (cmd === 'revoke' && a) console.log(await call('POST', '/api/revoke', { key: a }));
   else if (cmd === 'unbind' && a) console.log(await call('POST', '/api/unbind', { key: a, device: b }));
   else if (cmd === 'reset-trial' && a) console.log(await call('POST', '/api/reset-trial', { device: a }));
-  else if (cmd === 'numbers') (await call('GET', '/api/numbers')).numbers.forEach((n) => console.log(n.num, n.at.slice(0, 10), n.name));
+  else if (cmd === 'numbers') (await call('GET', '/api/numbers')).numbers.forEach((n) => console.log(n.num, n.at.slice(0, 10), n.name, n.waiting ? `(받아 가기를 기다리는 PC ${n.waiting}대)` : ''));
   else if (cmd === 'free-number' && a) console.log(await call('POST', '/api/free-number', { num: a }));
   else console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 14).join('\n'));
 })().catch((e) => { console.error('서버에 연결할 수 없습니다:', e.message); process.exit(1); });

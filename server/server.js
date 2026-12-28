@@ -11,7 +11,8 @@ const HOST = process.env.HOST || '0.0.0.0';
 const DATA_FILE = process.env.DATA_FILE || path.join(process.env.STATE_DIRECTORY || __dirname, 'license-data.json');
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN || '';
 const store = createStore(DATA_FILE);
-const numbers = createNumbers(process.env.NUMBER_FILE || path.join(path.dirname(DATA_FILE), 'number-data.json'));
+const numbers = createNumbers(path.join(path.dirname(DATA_FILE), 'number-data.json'), path.join(path.dirname(DATA_FILE), 'number-mail.json'));
+const masters = new Map(); // 번호용 공개키 -> 번호를 확인한 마스터의 연결
 
 const clients = new Map(); // id -> ws
 const newId = () => {
@@ -79,9 +80,21 @@ wss.on('connection', (ws, req) => {
       if (r.ok) { ws.actFails = 0; ws.lic = store.evaluate(ws.dev, r.key, ws.ip); }
       ws.send(JSON.stringify({ type: 'activated', ok: r.ok, why: r.why, key: r.key, lic: licMsg(ws.lic) }));
     } else if (msg.type === 'num-claim' && ws.id) {
-      ws.send(JSON.stringify({ type: 'num-claimed', num: msg.num, ...numbers.claim(msg, ws.id, ws.ip) }));
+      const r = numbers.claim(msg, ws.id, ws.ip);
+      if (r.ok) { if (masters.get(ws.master) === ws) masters.delete(ws.master); ws.master = msg.pub; masters.set(msg.pub, ws); }
+      ws.send(JSON.stringify({ type: 'num-claimed', num: msg.num, ...r }));
     } else if (msg.type === 'num-free' && ws.id) {
       numbers.free(msg, ws.id);
+    } else if (msg.type === 'num-put' && ws.id) { // 새 PC의 등록 정보 맡기 (내용은 잠겨 있음)
+      const r = numbers.put(msg, ws.id, ws.ip);
+      const m = r.ok && masters.get(msg.pub), online = !!m && m.readyState === 1;
+      ws.send(JSON.stringify({ type: 'num-stored', num: msg.num, ...r, online }));
+      if (online) m.send(JSON.stringify({ type: 'num-mail-new' }));
+    } else if (msg.type === 'num-take' && ws.id) {
+      const items = numbers.take(msg, ws.id);
+      if (items) ws.send(JSON.stringify({ type: 'num-mail', items }));
+    } else if (msg.type === 'num-done' && ws.id) {
+      if (numbers.done(msg, ws.id)) ws.send(JSON.stringify({ type: 'num-done' }));
     } else if (msg.type === 'num-find' && ws.id) {
       ws.send(JSON.stringify({ type: 'num-found', num: msg.num, ...numbers.find(msg.num, ws.ip) }));
     } else if (msg.type === 'relay' && ws.id) {
@@ -98,6 +111,7 @@ wss.on('connection', (ws, req) => {
   });
 
   ws.on('close', () => {
+    if (masters.get(ws.master) === ws) masters.delete(ws.master);
     if (ws.id && clients.get(ws.id) === ws) clients.delete(ws.id);
   });
 });
