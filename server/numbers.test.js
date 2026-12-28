@@ -1,0 +1,27 @@
+// 등록 번호 테스트. 사용법: node numbers.test.js
+const assert = require('assert'), crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
+const { createNumbers } = require('./numbers');
+const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'num-')), 'n.json');
+let s = createNumbers(f);
+const key = () => { const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }); const pub = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
+  return { pub, sig: (...a) => crypto.sign('sha256', Buffer.from(['1dollar-desk-number-v1', ...a].join('\n')), privateKey).toString('base64') }; };
+const claim = (k, num, name = 'A', id = '111222333', ip = '1.1.1.1', now) => s.claim({ num, name, pub: k.pub, sig: k.sig('claim', '111222333', num, name) }, id, ip, now);
+const a = key(), b = key();
+assert(claim(a, '123456').ok && claim(a, '123456').ok);
+assert.strictEqual(claim(b, '123456').why, 'taken');
+assert.strictEqual(claim(b, '654321', 'A', '999888777').why, 'bad', '다른 연결의 서명');
+for (const n of ['12345', '1234567890123', 'abcdef', 5, null]) assert.strictEqual(claim(b, n).why, 'bad');
+assert.strictEqual(claim(b, '654321', 'x\u202e').why, 'bad');
+assert.strictEqual(s.claim({ num: '654321', name: 'A', pub: a.pub, sig: b.sig('claim', '111222333', '654321', 'A') }, '111222333', 'x').why, 'bad');
+assert.deepStrictEqual(s.find('123456', '2.2.2.2'), { ok: true, pub: a.pub, name: 'A' });
+s = createNumbers(f); assert(s.find('123456', '2.2.2.2').ok, '다시 켜도 유지');
+assert(!s.free({ num: '123456', pub: a.pub, sig: b.sig('free', '111222333', '123456') }, '111222333'));
+assert(claim(a, '222222').ok && !s.find('123456', '3.3.3.3').ok, '번호를 옮기면 예전 번호는 비워짐');
+assert(s.free({ num: '222222', pub: a.pub, sig: a.sig('free', '111222333', '222222') }, '111222333') && claim(b, '222222').ok);
+for (let i = 0; i < 20; i++) assert.strictEqual(s.find('900000', '4.4.4.4').why, 'none');
+assert.strictEqual(s.find('222222', '4.4.4.4').why, 'toomany'); assert(s.find('222222', '5.5.5.5').ok); assert(s.find('222222', '4.4.4.4', Date.now() + 3700000).ok);
+for (let i = 0; i < 10; i++) assert(claim(key(), '80000' + i, 'A', '111222333', '6.6.6.6').ok);
+assert.strictEqual(claim(key(), '800010', 'A', '111222333', '6.6.6.6').why, 'toomany');
+assert(s.remove('222222') && !s.remove('222222'));
+fs.writeFileSync(f, '깨짐'); console.error = () => {}; s = createNumbers(f); assert(!claim(a, '123123').ok && s.find('800001', '7.7.7.7').why === 'toomany'); assert.strictEqual(fs.readFileSync(f, 'utf8'), '깨짐');
+console.log('ok numbers');
