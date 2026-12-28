@@ -2,7 +2,8 @@
 const assert = require('assert'), crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
 const { createNumbers } = require('./numbers');
 const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'num-')), 'n.json');
-let s = createNumbers(f);
+const mf = path.join(path.dirname(f), 'm.json');
+let s = createNumbers(f, mf);
 const key = () => { const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }); const pub = publicKey.export({ format: 'der', type: 'spki' }).toString('base64');
   return { pub, sig: (...a) => crypto.sign('sha256', Buffer.from(['1dollar-desk-number-v1', ...a].join('\n')), privateKey).toString('base64') }; };
 const claim = (k, num, name = 'A', id = '111222333', ip = '1.1.1.1', now) => s.claim({ num, name, pub: k.pub, sig: k.sig('claim', '111222333', num, name) }, id, ip, now);
@@ -14,7 +15,7 @@ for (const n of ['12345', '1234567890123', 'abcdef', 5, null]) assert.strictEqua
 assert.strictEqual(claim(b, '654321', 'x\u202e').why, 'bad');
 assert.strictEqual(s.claim({ num: '654321', name: 'A', pub: a.pub, sig: b.sig('claim', '111222333', '654321', 'A') }, '111222333', 'x').why, 'bad');
 assert.deepStrictEqual(s.find('123456', '2.2.2.2'), { ok: true, pub: a.pub, name: 'A' });
-s = createNumbers(f); assert(s.find('123456', '2.2.2.2').ok, '다시 켜도 유지');
+s = createNumbers(f, mf); assert(s.find('123456', '2.2.2.2').ok, '다시 켜도 유지');
 assert(!s.free({ num: '123456', pub: a.pub, sig: b.sig('free', '111222333', '123456') }, '111222333'));
 assert(claim(a, '222222').ok && !s.find('123456', '3.3.3.3').ok, '번호를 옮기면 예전 번호는 비워짐');
 assert(s.free({ num: '222222', pub: a.pub, sig: a.sig('free', '111222333', '222222') }, '111222333') && claim(b, '222222').ok);
@@ -23,5 +24,31 @@ assert.strictEqual(s.find('222222', '4.4.4.4').why, 'toomany'); assert(s.find('2
 for (let i = 0; i < 10; i++) assert(claim(key(), '80000' + i, 'A', '111222333', '6.6.6.6').ok);
 assert.strictEqual(claim(key(), '800010', 'A', '111222333', '6.6.6.6').why, 'toomany');
 assert(s.remove('222222') && !s.remove('222222'));
-fs.writeFileSync(f, '깨짐'); console.error = () => {}; s = createNumbers(f); assert(!claim(a, '123123').ok && s.find('800001', '7.7.7.7').why === 'toomany'); assert.strictEqual(fs.readFileSync(f, 'utf8'), '깨짐');
+// 등록 정보 맡기기: 받을 마스터만 받아 가고, 받으면 지움
+{
+  const D = 86400000, M = '111222333', P = '444555666', m = key(), now = Date.now();
+  const card = { mp: 'mp', dh: 'dh', sig: m.sig('card', 'mp', 'dh') };
+  const cl = (num, c = card) => s.claim({ num, name: 'A', pub: m.pub, card: c, sig: m.sig('claim', M, num, 'A') }, M, '8.8.8.8');
+  const put = (k, box = 'BOX', o = {}, ip = '9.9.9.9', t = now) => s.put({ num: '313131', pub: m.pub, key: k.pub, box, sig: k.sig('put', P, '313131', m.pub, box), ...o }, P, ip, t);
+  const take = (k = m, skip, t = now) => s.take({ pub: k.pub, skip, sig: k.sig('take', M) }, M, t);
+  const done = (ns, k = m) => s.done({ pub: k.pub, ns, sig: k.sig('done', M, ns.join()) }, M);
+  const p = key();
+  assert(cl('313131', { ...card, dh: 'x' }).ok && !s.find('313131', '9.9.9.9').card, '서명이 틀린 card 는 버림');
+  assert.strictEqual(put(p).why, 'none');
+  assert(cl('313131').ok); assert.deepStrictEqual(s.find('313131', '9.9.9.9').card, card);
+  assert(put(p).ok && put(p, 'BOX2').ok);
+  assert.strictEqual(put(p, 'B', { box: 'C' }).why, 'bad'); assert.strictEqual(put(p, 'x'.repeat(2001)).why, 'bad'); assert.strictEqual(put(p, 'B', { key: m.pub }).why, 'bad');
+  assert.strictEqual(put(p, 'B', { num: '999999' }).why, 'none');
+  s = createNumbers(f, mf); assert.strictEqual(fs.statSync(mf).mode & 0o77, 0);
+  let l = take(); assert(l.length === 1 && l[0].box === 'BOX2' && l[0].id === P && l[0].key === p.pub, '같은 PC는 마지막 것만');
+  assert.strictEqual(s.take({ pub: m.pub, sig: p.sig('take', M) }, M), null); assert.deepStrictEqual(take(p), []); assert.deepStrictEqual(take(m, [l[0].n]), []);
+  assert(done([l[0].n], p) && take().length === 1, '남이 지울 수 없음'); assert(done([l[0].n]) && !take().length && fs.readFileSync(mf, 'utf8') === '[]');
+  assert(put(p).ok && !take(m, [], now + 31 * D).length); s.sweep(now + 31 * D); assert.strictEqual(fs.readFileSync(mf, 'utf8'), '[]');
+  for (let i = 0; i < 200; i++) assert(put(key(), 'B', {}, '20.0.0.' + i).ok);
+  assert.strictEqual(put(key(), 'B', {}, '21.0.0.1').why, 'full'); assert.strictEqual(take().length, 20);
+  assert(cl('323232').ok && !take().length, '번호를 옮기면 맡긴 것도 지움');
+  assert(cl('313131').ok); for (let i = 0; i < 60; i++) assert(put(p, 'B', {}, '22.0.0.1').ok); assert.strictEqual(put(p, 'B', {}, '22.0.0.1').why, 'toomany');
+  assert(s.remove('313131') && !take().length);
+}
+fs.writeFileSync(f, '깨짐'); console.error = () => {}; s = createNumbers(f, mf); assert(!claim(a, '123123').ok && s.find('800001', '7.7.7.7').why === 'toomany'); assert.strictEqual(fs.readFileSync(f, 'utf8'), '깨짐');
 console.log('ok numbers');
