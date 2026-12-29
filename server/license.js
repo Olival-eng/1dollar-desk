@@ -45,8 +45,11 @@ function createStore(file) {
     return !!r && !r.revoked && (!r.expires || r.expires > now);
   };
 
-  /** 기기 상태 판정. 반환: { state: 'licensed'|'trial'|'expired', daysLeft } */
-  function evaluate(deviceId, keyRaw, ip, now = Date.now()) {
+  /** 기기 상태 판정. 반환: { state: 'licensed'|'trial'|'expired'|'login', daysLeft, first(체험을 시작한 때) }
+      login: 메일 로그인을 아는 앱(0.2.32부터)만 { on: 로그인했는지, first: 그 메일이 체험을 시작한 때 }. 없으면 예전처럼 처음 연결한 날부터 체험
+      - 체험은 메일로 처음 로그인한 날부터. 메일 하나에 한 번, PC 한 대에 한 번 (둘 중 먼저 시작한 날)
+      - 로그인하지 않은 새 PC는 'login': 접속을 받기만 하는 PC는 체험을 시작하지 않으므로 IP 제한도 차지하지 않음 */
+  function evaluate(deviceId, keyRaw, ip, now = Date.now(), login = null) {
     if (!deviceId) { // 구버전 앱
       return now < LEGACY_GRACE_UNTIL ? { state: 'trial', daysLeft: Math.ceil((LEGACY_GRACE_UNTIL - now) / DAY), legacy: true } : { state: 'expired', daysLeft: 0, legacy: true };
     }
@@ -60,15 +63,17 @@ function createStore(file) {
     for (const [k, r] of Object.entries(data.keys)) if (!r.revoked && keyOk(k, now) && r.devices.includes(deviceId)) return { state: 'licensed', daysLeft: null, key: k, until: r.expires || 0 };
 
     let d = data.devices[deviceId];
+    if (login && !login.on && (!d || d.mail)) return { state: 'login', daysLeft: 0 }; // 예전 방식으로 이미 시작한 체험은 그대로 이어 감
+    if (login && login.on && login.first && (!d || login.first < d.first)) { d = data.devices[deviceId] = { first: login.first, mail: !d || !!d.mail }; save(); }
     if (!d) {
       const list = (data.ips[ip] || []).filter((t) => now - t < TRIAL_DAYS * DAY);
       if (list.length >= MAX_NEW_TRIALS_PER_IP) { data.ips[ip] = list; return { state: 'expired', daysLeft: 0, limited: true }; }
       list.push(now); data.ips[ip] = list;
-      d = data.devices[deviceId] = { first: now };
+      d = data.devices[deviceId] = login ? { first: now, mail: true } : { first: now };
       save();
     }
     const left = d.first + TRIAL_DAYS * DAY - now;
-    return left > 0 ? { state: 'trial', daysLeft: Math.ceil(left / DAY) } : { state: 'expired', daysLeft: 0 };
+    return left > 0 ? { state: 'trial', daysLeft: Math.ceil(left / DAY), first: d.first } : { state: 'expired', daysLeft: 0, first: d.first };
   }
 
   function activate(deviceId, keyRaw, now = Date.now()) {
