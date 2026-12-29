@@ -27,6 +27,15 @@ function createStore(file) {
   };
   const flush = () => { if (timer) { clearTimeout(timer); timer = null; } try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(data), { mode: 0o600 }); fs.renameSync(file + '.tmp', file); } catch {} };
 
+  /** 같은 IP의 체험 시작 기록은 30일(체험 기간)이 지나면 지움. 서버가 켜질 때와 6시간마다 */
+  const sweep = (now = Date.now()) => {
+    let n = 0;
+    for (const [ip, l] of Object.entries(data.ips)) { const keep = l.filter((t) => now - t < TRIAL_DAYS * DAY); if (keep.length === l.length && l.length) continue; n++; if (keep.length) data.ips[ip] = keep; else delete data.ips[ip]; }
+    if (n) save();
+  };
+  sweep();
+  setInterval(sweep, 6 * 3600000).unref();
+
   const newKey = () => {
     const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 글자(0,O,1,I) 제외
     let k;
@@ -45,8 +54,11 @@ function createStore(file) {
     return !!r && !r.revoked && (!r.expires || r.expires > now);
   };
 
-  /** 기기 상태 판정. 반환: { state: 'licensed'|'trial'|'expired', daysLeft } */
-  function evaluate(deviceId, keyRaw, ip, now = Date.now()) {
+  /** 기기 상태 판정. 반환: { state: 'licensed'|'trial'|'expired'|'login', daysLeft, first(체험을 시작한 때) }
+      login: 메일 로그인을 아는 앱(0.2.32부터)만 { on: 로그인했는지, first: 그 메일이 체험을 시작한 때 }. 없으면 예전처럼 처음 연결한 날부터 체험
+      - 체험은 메일로 처음 로그인한 날부터. 메일 하나에 한 번, PC 한 대에 한 번 (둘 중 먼저 시작한 날)
+      - 로그인하지 않은 새 PC는 'login': 접속을 받기만 하는 PC는 체험을 시작하지 않으므로 IP 제한도 차지하지 않음 */
+  function evaluate(deviceId, keyRaw, ip, now = Date.now(), login = null) {
     if (!deviceId) { // 구버전 앱
       return now < LEGACY_GRACE_UNTIL ? { state: 'trial', daysLeft: Math.ceil((LEGACY_GRACE_UNTIL - now) / DAY), legacy: true } : { state: 'expired', daysLeft: 0, legacy: true };
     }
@@ -60,15 +72,17 @@ function createStore(file) {
     for (const [k, r] of Object.entries(data.keys)) if (!r.revoked && keyOk(k, now) && r.devices.includes(deviceId)) return { state: 'licensed', daysLeft: null, key: k, until: r.expires || 0 };
 
     let d = data.devices[deviceId];
+    if (login && !login.on && (!d || d.mail)) return { state: 'login', daysLeft: 0 }; // 예전 방식으로 이미 시작한 체험은 그대로 이어 감
+    if (login && login.on && login.first && (!d || login.first < d.first)) { d = data.devices[deviceId] = { first: login.first, mail: !d || !!d.mail }; save(); }
     if (!d) {
       const list = (data.ips[ip] || []).filter((t) => now - t < TRIAL_DAYS * DAY);
       if (list.length >= MAX_NEW_TRIALS_PER_IP) { data.ips[ip] = list; return { state: 'expired', daysLeft: 0, limited: true }; }
       list.push(now); data.ips[ip] = list;
-      d = data.devices[deviceId] = { first: now };
+      d = data.devices[deviceId] = login ? { first: now, mail: true } : { first: now };
       save();
     }
     const left = d.first + TRIAL_DAYS * DAY - now;
-    return left > 0 ? { state: 'trial', daysLeft: Math.ceil(left / DAY) } : { state: 'expired', daysLeft: 0 };
+    return left > 0 ? { state: 'trial', daysLeft: Math.ceil(left / DAY), first: d.first } : { state: 'expired', daysLeft: 0, first: d.first };
   }
 
   function activate(deviceId, keyRaw, now = Date.now()) {
@@ -99,7 +113,7 @@ function createStore(file) {
   const resetTrial = (deviceId) => { delete data.devices[deviceId]; save(); return true; };
   const stats = () => ({ devices: Object.keys(data.devices).length, keys: Object.keys(data.keys).length });
 
-  return { evaluate, activate, issue, extend, revoke, unbind, list, resetTrial, stats, flush, _data: data };
+  return { evaluate, activate, issue, extend, revoke, unbind, list, resetTrial, stats, sweep, flush, _data: data };
 }
 
 module.exports = { createStore, TRIAL_DAYS };
