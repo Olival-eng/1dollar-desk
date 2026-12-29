@@ -32,25 +32,25 @@ function call(method, path, body) {
     r.on('error', reject); r.end(data);
   });
 }
-const mailLine = (r) => console.log(r.mail, r.forever ? '유료(무기한)' : r.paid ? `유료 ${r.until.slice(0, 10)} 까지` : r.until ? `끝남 ${r.until.slice(0, 10)}` : '결제 안 함', `PC ${r.pcs}/${r.max}`, r.note || '');
+const mailLine = (r) => console.log(r.mail, r.forever ? 'PAID forever 유료(무기한)' : r.paid ? `PAID until ${r.until.slice(0, 10)} 유료` : r.until ? `ENDED 끝남 ${r.until.slice(0, 10)}` : 'NOT PAID 결제 안 함', `PC ${r.pcs}/${r.max}`, r.note || '');
 /** 메일 발송 설정: 시험 메일이 실제로 나간 뒤에만 저장하고 서버를 다시 켬 */
 async function mailSetup() {
   const { sendMail, mailConfig, normMail } = require('./smtp');
   const ENVF = '/etc/1dollar-desk.env';
   const rl = require('readline').createInterface({ input: process.stdin, output: process.stdout });
-  const lines = rl[Symbol.asyncIterator](), ask = async (q) => { process.stdout.write(q); const r = await lines.next(); return r.done ? '' : r.value.trim(); };
+  const lines = rl[Symbol.asyncIterator](), ask = async (q) => { rl.setPrompt(q); rl.prompt(); const r = await lines.next(); return r.done ? '' : r.value.trim(); }; // rl.prompt 로 써야 터미널에서 안내 글이 지워지지 않음
   try {
-    const user = normMail(await ask('인증번호를 보낼 메일 주소 (예: name@gmail.com): '));
-    if (!user) return console.log('메일 주소가 올바르지 않습니다. 다시 실행해 주세요.');
-    let pass = await ask('앱 비밀번호 (로그인 비밀번호가 아님. 붙여넣고 Enter): ');
+    const user = normMail(await ask('Email address / 메일 주소 (name@gmail.com): '));
+    if (!user) return console.log('ERROR: bad email address. 메일 주소가 올바르지 않습니다. 다시 실행해 주세요.');
+    let pass = await ask('App password / 앱 비밀번호: ');
     if (user.endsWith('@gmail.com')) pass = pass.replace(/\s/g, '');
-    if (!/^[\x21-\x7e]+$/.test(pass)) return console.log('비밀번호가 올바르지 않습니다. 다시 실행해 주세요.');
+    if (!/^[\x21-\x7e]+$/.test(pass)) return console.log('ERROR: bad password. 비밀번호가 올바르지 않습니다. 다시 실행해 주세요.');
     const set = { MAIL_USER: user, MAIL_PASS: pass };
     let cfg = mailConfig(set);
-    if (!cfg) { set.MAIL_HOST = await ask('보내는 메일(SMTP) 서버 주소: '); cfg = mailConfig(set); }
-    if (!cfg || !/^[A-Za-z0-9.-]+$/.test(cfg.host)) return console.log('메일 서버를 알 수 없습니다.');
-    console.log('시험 메일을 보내는 중…');
-    try { await sendMail(cfg, { to: user, subject: '1달러데스크 시험 메일', text: '메일 발송 설정이 되었습니다.\n' }); } catch (e) { return console.log('보내지 못했습니다. 저장하지 않았습니다. 메일 서버의 답:', e.message); }
+    if (!cfg) { set.MAIL_HOST = await ask('SMTP server / 메일 서버: '); cfg = mailConfig(set); }
+    if (!cfg || !/^[A-Za-z0-9.-]+$/.test(cfg.host)) return console.log('ERROR: unknown SMTP server. 메일 서버를 알 수 없습니다.');
+    console.log('Sending a test mail... 시험 메일을 보내는 중');
+    try { await sendMail(cfg, { to: user, subject: '1달러데스크 시험 메일', text: '메일 발송 설정이 되었습니다.\n' }); } catch (e) { return console.log('ERROR: not sent, not saved. 보내지 못했습니다. 저장하지 않았습니다. 메일 서버의 답:', e.message); }
     const keep = fs.readFileSync(ENVF, 'utf8').split('\n').filter((l) => l && !/^MAIL_(USER|PASS|HOST|PORT|FROM)=/.test(l));
     fs.writeFileSync(ENVF + '.tmp', [...keep, ...Object.entries(set).map(([k, v]) => `${k}="${v.replace(/[\\"`$]/g, '\\$&')}"`), ''].join('\n'), { mode: 0o600 });
     fs.renameSync(ENVF + '.tmp', ENVF);
@@ -75,8 +75,8 @@ async function mailSetup() {
   else if (cmd === 'mail' && a && /^\d+$/.test(b || '')) {
     const [max, note] = /^\d+$/.test(process.argv[5] || '') ? [Number(process.argv[5]), process.argv[6]] : [0, process.argv[5]];
     const r = await call('POST', '/api/mail-pay', { mail: a, days: Number(b), max, note });
-    if (r.error) console.log('메일 주소를 확인해 주세요:', a); else mailLine(r);
-  } else if (cmd === 'mails') { const r = await call('GET', '/api/mails'); if (!r.on) console.log('메일 로그인이 꺼져 있습니다. 먼저: sudo node admin.js mail-setup'); r.mails.forEach(mailLine); console.log('메일 고객', r.mails.length, '명'); }
-  else if (['mail-stop', 'mail-reset', 'mail-remove'].includes(cmd) && a) console.log((await call('POST', '/api/' + cmd, { mail: a })).ok ? '했습니다.' : '없는 메일 주소입니다: ' + a);
+    if (r.error) console.log('ERROR: bad email address. 메일 주소를 확인해 주세요:', a); else mailLine(r);
+  } else if (cmd === 'mails') { const r = await call('GET', '/api/mails'); if (!r.on) console.log('Email login is OFF. 메일 로그인이 꺼져 있습니다. 먼저: sudo node admin.js mail-setup'); r.mails.forEach(mailLine); console.log('Customers 메일 고객', r.mails.length, '명'); }
+  else if (['mail-stop', 'mail-reset', 'mail-remove'].includes(cmd) && a) console.log((await call('POST', '/api/' + cmd, { mail: a })).ok ? 'DONE 했습니다.' : 'ERROR: no such customer. 없는 메일 주소입니다: ' + a);
   else console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(1, 19).join('\n'));
 })().catch((e) => { console.error('서버에 연결할 수 없습니다:', e.message); process.exit(1); });

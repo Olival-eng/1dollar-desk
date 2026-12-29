@@ -113,7 +113,7 @@ const login = async (mail, dev) => { t += 3 * 3600000; const r = await s.request
     const a = await pc(A), a2 = await pc(A), b = await pc(B);
     assert(a.reg.lic.mailOn && a.reg.lic.state === 'login' && a.reg.lic.mail === '');
     assert((await enter(a)).ok); assert.deepStrictEqual((({ mail, state, daysLeft }) => [mail, state, daysLeft])((await a2.next('license')).lic), ['kim@ex.com', 'trial', 30]);
-    assert(/유료 .* 까지 PC 1\/1 카페/.test(admin('mail', 'Kim@ex.com', '30', '카페')));
+    assert(/PAID until .* 유료 PC 1\/1 카페/.test(admin('mail', 'Kim@ex.com', '30', '카페')));
     const l = (await a2.next('license')).lic; assert(l.state === 'licensed' && l.until > Date.now());
     a.send({ type: 'box-put', box: 'QUJD' }); assert((await a.next('box-put')).ok);
     b.send({ type: 'box-get' }); assert(!(await b.next('box-get')).ok);
