@@ -73,7 +73,7 @@ function createAccounts(file, boxDir, send) {
     const keep = a.devices.filter((d) => d !== dev), out = keep.splice(0, Math.max(0, keep.length - a.max + 1));
     const ok = change((n) => {
       for (const x of Object.values(n)) x.devices = x.devices.filter((d) => d !== dev); // 이 PC가 다른 주소로 로그인되어 있었으면 풂
-      n[m] = { ...a, devices: [...keep, dev], seen: { ...a.seen, [dev]: { t: now } } };
+      n[m] = { ...a, devices: [...keep, dev], seen: { ...Object.fromEntries(Object.entries(a.seen).filter(([, s]) => now - s.t < 365 * DAY)), [dev]: { t: now } } };
     });
     if (!ok) return { ok: false, why: 'off' };
     codes.delete(k);
@@ -92,17 +92,33 @@ function createAccounts(file, boxDir, send) {
   const setTrial = (dev, first) => { const m = byDev.get(dev); if (!broken && m && first && (!data[m].trial || first < data[m].trial)) change((n) => { n[m].trial = first; }); };
 
   /* 보관함 */
-  const boxFile = (m) => path.join(boxDir, crypto.createHash('sha256').update(m).digest('hex') + '.json');
-  const readBox = (m) => { try { return JSON.parse(fs.readFileSync(boxFile(m), 'utf8')); } catch { return null; } };
+  // PC마다 하나씩 따로 둠: 한 메일로 여러 대를 쓰는 요금제에서 서로 덮어쓰지 않게. '주소.json' 은 메일마다 하나이던 때의 것
+  const LOOSE = 5; // 로그아웃된(바뀐) PC의 보관함은 새것부터 이만큼만 남김
+  const boxHead = (m) => crypto.createHash('sha256').update(m).digest('hex');
+  const boxFile = (m, dev) => path.join(boxDir, boxHead(m) + (dev ? '-' + dev : '') + '.json');
+  const boxesOf = (m) => {
+    let names; try { names = fs.readdirSync(boxDir); } catch { return []; }
+    return names.filter((n) => n.startsWith(boxHead(m)) && n.endsWith('.json')).map((n) => {
+      try { const b = JSON.parse(fs.readFileSync(path.join(boxDir, n), 'utf8')); return { file: path.join(boxDir, n), dev: n.slice(65, -5), at: b.at, box: b.box }; } catch { return null; }
+    }).filter(Boolean).sort((a, b) => b.at - a.at);
+  };
+  /** 이 PC가 가져올 보관함. 한 대 요금제: 가장 새것. 여러 대: 이 PC의 것, 없으면 로그아웃된 PC의 것 중 가장 새것 (다른 PC가 쓰는 중인 것은 주지 않음) */
+  function pick(dev) {
+    const m = byDev.get(dev); if (!m) return null;
+    const list = boxesOf(m).filter((b) => b.dev === dev || !data[m].devices.includes(b.dev));
+    return (data[m].max > 1 && list.find((b) => b.dev === dev)) || list[0] || null;
+  }
   function putBox(dev, box, now = Date.now()) {
     const m = byDev.get(dev);
     if (!m || typeof box !== 'string' || !box || box.length > MAX_BOX || !/^[A-Za-z0-9+/=.]+$/.test(box)) return { ok: false, why: 'bad' };
-    if (used('b ' + m, DAY, now) >= BOX_DAY) return { ok: false, why: 'toomany' };
-    mark('b ' + m, now);
-    try { write(boxFile(m), { at: now, box }); return { ok: true, at: now }; } catch (e) { console.error('[accounts] 보관함을 저장하지 못함:', e.message); return { ok: false, why: 'off' }; }
+    if (used('b ' + dev, DAY, now) >= BOX_DAY) return { ok: false, why: 'toomany' };
+    mark('b ' + dev, now);
+    try { write(boxFile(m, dev), { at: now, box }); } catch (e) { console.error('[accounts] 보관함을 저장하지 못함:', e.message); return { ok: false, why: 'off' }; }
+    for (const b of boxesOf(m).filter((x) => !data[m].devices.includes(x.dev)).slice(LOOSE)) fs.rmSync(b.file, { force: true });
+    return { ok: true, at: now };
   }
-  function getBox(dev) { const m = byDev.get(dev), b = m && readBox(m); return b ? { ok: true, at: b.at, box: b.box } : { ok: false }; }
-  const boxAt = (dev) => { const m = byDev.get(dev), b = m && readBox(m); return b ? b.at : 0; };
+  function getBox(dev) { const b = pick(dev); return b ? { ok: true, at: b.at, box: b.box } : { ok: false }; }
+  const boxAt = (dev) => { const b = pick(dev); return b ? b.at : 0; };
 
   /* 관리용 */
   /** 결제 처리. days 0 = 기간 제한 없음. 남은 기간이 있으면 그 뒤로 이어 붙임 */
@@ -123,7 +139,7 @@ function createAccounts(file, boxDir, send) {
   /** 로그인한 PC를 모두 풀고, 한 달 PC 수 제한도 처음으로 */
   const reset = (raw) => { const m = normMail(raw); return !broken && has(m) && change((n) => { n[m].devices = []; n[m].seen = {}; }); };
   /** 고객 정보 지우기 (보관함까지) */
-  const remove = (raw) => { const m = normMail(raw); if (broken || !has(m)) return false; try { fs.rmSync(boxFile(m), { force: true }); } catch { return false; } return change((n) => { delete n[m]; }); };
+  const remove = (raw) => { const m = normMail(raw); if (broken || !has(m)) return false; try { for (const n of fs.existsSync(boxDir) ? fs.readdirSync(boxDir) : []) if (n.startsWith(boxHead(m))) fs.rmSync(path.join(boxDir, n), { force: true }); } catch { return false; } return change((n) => { delete n[m]; }); };
   const devicesOf = (raw) => { const m = normMail(raw); return has(m) ? [...data[m].devices] : []; };
   const one = (m) => { const a = data[m]; return { mail: m, forever: a.forever, until: a.until ? new Date(a.until).toISOString() : null, paid: a.forever || a.until > Date.now(), max: a.max, pcs: a.devices.length, note: a.note }; };
   const list = () => Object.keys(data).map(one);

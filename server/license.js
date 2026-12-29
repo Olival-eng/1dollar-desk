@@ -27,6 +27,15 @@ function createStore(file) {
   };
   const flush = () => { if (timer) { clearTimeout(timer); timer = null; } try { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file + '.tmp', JSON.stringify(data), { mode: 0o600 }); fs.renameSync(file + '.tmp', file); } catch {} };
 
+  /** 같은 IP의 체험 시작 기록은 30일(체험 기간)이 지나면 지움. 서버가 켜질 때와 6시간마다 */
+  const sweep = (now = Date.now()) => {
+    let n = 0;
+    for (const [ip, l] of Object.entries(data.ips)) { const keep = l.filter((t) => now - t < TRIAL_DAYS * DAY); if (keep.length === l.length && l.length) continue; n++; if (keep.length) data.ips[ip] = keep; else delete data.ips[ip]; }
+    if (n) save();
+  };
+  sweep();
+  setInterval(sweep, 6 * 3600000).unref();
+
   const newKey = () => {
     const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 글자(0,O,1,I) 제외
     let k;
@@ -104,7 +113,7 @@ function createStore(file) {
   const resetTrial = (deviceId) => { delete data.devices[deviceId]; save(); return true; };
   const stats = () => ({ devices: Object.keys(data.devices).length, keys: Object.keys(data.keys).length });
 
-  return { evaluate, activate, issue, extend, revoke, unbind, list, resetTrial, stats, flush, _data: data };
+  return { evaluate, activate, issue, extend, revoke, unbind, list, resetTrial, stats, sweep, flush, _data: data };
 }
 
 module.exports = { createStore, TRIAL_DAYS };

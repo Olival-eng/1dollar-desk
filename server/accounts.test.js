@@ -57,11 +57,26 @@ const login = async (mail, dev) => { t += 3 * 3600000; const r = await s.request
   s.reset('many@ex.com'); assert((await login('many@ex.com', '9'.repeat(64))).ok);
 
   // 보관함: 로그인한 PC만
+  s.pay('kim@ex.com', 1, 1, '', t);
   await login('kim@ex.com', A);
   assert(s.putBox(A, 'AAAA', t).ok && !s.putBox(B, 'BBBB', t).ok && s.getBox(A).box === 'AAAA' && !s.getBox(B).ok);
   assert(!s.putBox(A, 'x'.repeat(60001), t).ok && !s.putBox(A, '<a>', t).ok);
   await login('kim@ex.com', B); assert.strictEqual(s.getBox(B).box, 'AAAA');
-  assert(s.stop('kim@ex.com') && !s.state(B, t).paid); assert(s.remove('kim@ex.com') && !fs.readdirSync(bd).length && !s.remove('kim@ex.com'));
+  await login('kim@ex.com', A); assert.strictEqual(s.getBox(A).box, 'AAAA'); // 한 대: 로그아웃된 PC의 것도 새것이면 가져옴
+  await login('kim@ex.com', B); s.putBox(B, 'BBBB', t + 1); await login('kim@ex.com', A); assert.strictEqual(s.getBox(A).box, 'BBBB');
+  { // 여러 대: 서로 덮어쓰지 않고, 쓰는 중인 PC의 것은 주지 않음
+    const [P, Q, R] = ['d', 'e', 'f'].map((x) => x.repeat(64)), m = 'site@ex.com'; s.pay(m, 365, 2, '', t);
+    await login(m, P); await login(m, Q); s.putBox(P, 'PPPP', t); assert(!s.getBox(Q).ok && !s.boxAt(Q)); s.putBox(Q, 'QQQQ', t + 1);
+    assert(s.getBox(P).box === 'PPPP' && s.getBox(Q).box === 'QQQQ');
+    assert.deepStrictEqual((await login(m, R)).out, [P]); assert.strictEqual(s.getBox(R).box, 'PPPP'); s.putBox(R, 'RRRR', t); assert.strictEqual(s.getBox(R).box, 'RRRR');
+    s.remove(m);
+    // 메일마다 하나이던 때의 보관함도 새 PC에서 가져옴
+    await login('old1@ex.com', P); fs.writeFileSync(path.join(bd, require('crypto').createHash('sha256').update('old1@ex.com').digest('hex') + '.json'), JSON.stringify({ at: 5, box: 'OLD1' }));
+    await login('old1@ex.com', Q); assert.strictEqual(s.getBox(Q).box, 'OLD1'); s.remove('old1@ex.com');
+    await login('lots@ex.com', P); const all = [...'0123456789'].map((x) => (x + 'a').repeat(32)); for (const [i, d] of all.entries()) { s.reset('lots@ex.com'); await login('lots@ex.com', d); s.putBox(d, 'X', t + i); }
+    assert.strictEqual(fs.readdirSync(bd).length - 2, 6, '로그아웃된 PC의 것은 5개까지'); s.remove('lots@ex.com');
+  }
+  await login('kim@ex.com', B); assert(s.stop('kim@ex.com') && !s.state(B, t).paid); assert(s.remove('kim@ex.com') && !fs.readdirSync(bd).length && !s.remove('kim@ex.com'));
   assert.strictEqual(s.pay('bad', 30), null); assert.strictEqual(s.pay('a@b.com', NaN), null); assert(s.pay('free@b.com', 0).forever);
   // 깨진 파일은 덮어쓰지 않음
   const ff = path.join(dir, 'broken.json'); fs.writeFileSync(ff, '{oops'); const e = console.error; console.error = () => {};
@@ -79,6 +94,7 @@ const login = async (mail, dev) => { t += 3 * 3600000; const r = await s.request
     assert.strictEqual(L.evaluate('m2', '', 'ip', n + 31 * D, on(n)).state, 'expired');
     assert.strictEqual(L.evaluate('old', '', 'ip', n).daysLeft, 30); assert.strictEqual(L.evaluate('old', '', 'ip', n + 5 * D, off).daysLeft, 25, '예전 방식 체험은 그대로'); assert.strictEqual(L.evaluate('old', '', 'ip', n + 5 * D, on()).daysLeft, 25);
     for (let i = 0; i < 3; i++) assert.strictEqual(L.evaluate('n' + i, '', 'ip', n, on()).state, 'trial'); assert(L.evaluate('n9', '', 'ip', n, on()).limited);
+    L.sweep(n + 29 * D); assert(L._data.ips.ip); L.sweep(n + 41 * D); assert.deepStrictEqual(L._data.ips, {}, 'IP 기록은 30일 뒤 지움');
     await login('tr@ex.com', A); s.setTrial(A, n); s.setTrial(A, n + D); assert.strictEqual(s.state(A).trial, n);
     s.pay('paid@ex.com', 30, 0, '', n); await login('paid@ex.com', B); assert.strictEqual(s.state(B).trial, n);
   }
