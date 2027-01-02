@@ -1,324 +1,300 @@
 #!/bin/bash
-# 1달러데스크 홈페이지 설치/갱신 (서버에서 실행)
-#   sudo bash site-setup.sh               GitHub 의 최신 릴리스 설치 파일을 자동으로 받아 올림
-#   sudo bash site-setup.sh <exe 주소>     특정 설치 파일을 받아 올림
-# 새 버전을 낼 때는 GitHub 릴리스에 1dollar-desk-setup-<버전>.exe (Windows 10/11) 와 1dollar-desk-setup-win7-<버전>.exe (Windows 7·임베디드) 를 올린 뒤 이 스크립트를 다시 실행하면 된다.
-# 버전, 크기, SHA-256 은 받은 파일에서 자동으로 계산해 페이지에 넣는다 (스크립트를 고칠 필요 없음).
+# 1달러데스크 홈페이지 설치/갱신 (서버에서 실행). C++ 판 (Windows 7/10/11) 과 XP 용을 함께 올림
+#   sudo bash site-setup.sh                                  GitHub 릴리스에서 가장 나중에 올린 두 파일을 받아 올림
+#   sudo SRC_EXE=<C++ 설치파일> SRC_XP=<XP 설치파일> bash site-setup.sh   서버에 둔 파일로 올림
+# 파일 이름: 1dollar-desk-cpp-setup-<버전>.exe, 1dollar-desk-setup-xp-<버전>.exe
+# 두 파일이 다 있고 검사를 통과해야 바꾼다. 전에 올린 1dollar-desk-setup.exe, -win7.exe, .zip 은 지우지 않는다 (되돌릴 때 사용).
 set -e
-URL="$1"
 REPO="${REPO:-Olival-eng/1dollar-desk}"
 ROOT="${SITE_ROOT:-/var/www/1dollardesk}"
 CADDYFILE="${CADDYFILE:-/etc/caddy/Caddyfile}"
-SRC="${SRC_EXE:-/tmp/1dollar-desk-setup.exe}"
-WANT=""
-NAME=""
-# Windows 7·임베디드용 설치 파일 (릴리스에 1dollar-desk-setup-win7-<버전>.exe 가 있으면 함께 올림)
-URL7="${URL7:-}"
-WANT7=""
-SRC7="${SRC7_EXE:-/tmp/1dollar-desk-setup-win7.exe}"
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
+ver() { basename "$1" | sed -n "s/^$2-\([0-9][0-9A-Za-z.\-]*\)\.exe\$/\1/p"; }
+mb() { echo $(( ($(stat -c %s "$1") + 524288) / 1048576 )); }
+sum() { sha256sum "$1" | cut -d' ' -f1; }
 
-if [ -z "$URL" ] && [ -z "$SRC_EXE" ]; then
-  echo "GitHub 최신 릴리스 확인 중 ($REPO)..."
-  REL=$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/releases/latest")
-  read -r URL WANT NAME < <(printf '%s' "$REL" | python3 -c '
+if [ -z "$SRC_EXE" ] && [ -z "$SRC_XP" ]; then
+  echo "GitHub 릴리스 확인 중 ($REPO)..."
+  curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/releases?per_page=100" > "$TMP/rel.json"
+  pick() { python3 - "$TMP/rel.json" "$1" <<'PY'
 import json, re, sys
-r = json.load(sys.stdin)
-for a in r.get("assets", []):
-    if re.fullmatch(r"1dollar-desk-setup-[0-9][0-9A-Za-z.\-]*\.exe", a["name"]):
-        d = (a.get("digest") or "").replace("sha256:", "") or "-"
-        print(a["browser_download_url"], d, a["name"]); break
-')
-  read -r URL7 WANT7 < <(printf '%s' "$REL" | python3 -c '
-import json, re, sys
-r = json.load(sys.stdin)
-for a in r.get("assets", []):
-    if re.fullmatch(r"1dollar-desk-setup-win7-[0-9][0-9A-Za-z.\-]*\.exe", a["name"]):
-        print(a["browser_download_url"], (a.get("digest") or "").replace("sha256:", "") or "-"); break
-') || true
-  if [ -z "$URL" ]; then echo "ERROR: 최신 릴리스에 1dollar-desk-setup-<버전>.exe 파일이 없습니다."; exit 1; fi
-  [ "$WANT" = "-" ] && WANT=""
+rels = [r for r in json.load(open(sys.argv[1], encoding="utf-8")) if not r["draft"] and not r["prerelease"]]
+for a in [a for r in sorted(rels, key=lambda r: r["published_at"], reverse=True) for a in r["assets"]]:
+    if re.fullmatch(re.escape(sys.argv[2]) + r"-[0-9][0-9A-Za-z.\-]*\.exe", a["name"]):
+        print(a["browser_download_url"], (a.get("digest") or "").replace("sha256:", "") or "-", a["name"]); break
+PY
+  }
+  get() {
+    local url want name; read -r url want name < <(pick "$1") || true
+    if [ -z "$url" ]; then echo "ERROR: GitHub 릴리스에 $1-<버전>.exe 파일이 없습니다. 홈페이지는 바꾸지 않았습니다." >&2; return 1; fi
+    echo "받는 중: $name" >&2; curl -fsSL --retry 3 -o "$TMP/$name" "$url"
+    if [ "$want" != "-" ] && [ "$(sum "$TMP/$name")" != "$want" ]; then echo "ERROR: $name 이 GitHub 에 올라간 파일과 다릅니다. 홈페이지는 바꾸지 않았습니다." >&2; return 1; fi
+    echo "$TMP/$name"
+  }
+  SRC_EXE=$(get 1dollar-desk-cpp-setup); SRC_XP=$(get 1dollar-desk-setup-xp)
 fi
-if [ -n "$URL" ]; then
-  [ -z "$NAME" ] && NAME=$(basename "${URL%%\?*}")
-  echo "받는 중: $URL"
-  rm -f "$SRC"; curl -fL --retry 3 -o "$SRC" "$URL"
-fi
-if [ ! -f "$SRC" ]; then echo "ERROR: 설치 파일이 없습니다. Run: sudo bash site-setup.sh"; exit 1; fi
+for f in "$SRC_EXE" "$SRC_XP"; do
+  if [ ! -f "$f" ] || [ "$(head -c 2 "$f")" != "MZ" ]; then echo "ERROR: 설치 파일이 없거나 잘못됐습니다: ${f:-(지정 안 됨)}. 홈페이지는 바꾸지 않았습니다."; exit 1; fi
+done
+VER=$(ver "$SRC_EXE" 1dollar-desk-cpp-setup); XVER=$(ver "$SRC_XP" 1dollar-desk-setup-xp)
+if [ -z "$VER" ] || [ -z "$XVER" ]; then echo "ERROR: 파일 이름에서 버전을 알 수 없습니다. 이름은 1dollar-desk-cpp-setup-<버전>.exe, 1dollar-desk-setup-xp-<버전>.exe 여야 합니다."; exit 1; fi
+SIZE_MB=$(mb "$SRC_EXE"); XMB=$(mb "$SRC_XP"); GOT=$(sum "$SRC_EXE"); XGOT=$(sum "$SRC_XP")
+fill() { sed -e "s/__VERSION__/$VER/g" -e "s/__SIZE_MB__/$SIZE_MB/g" -e "s/__SHA256__/$GOT/g" -e "s/__XP_VERSION__/$XVER/g" -e "s/__XP_MB__/$XMB/g" -e "s/__XP_SHA256__/$XGOT/g"; }
 
-GOT=$(sha256sum "$SRC" | cut -d' ' -f1)
-if [ -n "$WANT" ] && [ "$GOT" != "$WANT" ]; then echo "ERROR: checksum mismatch (받은 파일이 GitHub 에 올라간 파일과 다름)"; exit 1; fi
-VER="${VERSION:-$(printf '%s' "$NAME" | sed -n 's/^1dollar-desk-setup-\(.*\)\.exe$/\1/p')}"
-if ! printf '%s' "$VER" | grep -Eq '^[0-9][0-9A-Za-z.\-]*$'; then echo "ERROR: 파일 이름에서 버전을 알 수 없습니다 ($NAME). 이름은 1dollar-desk-setup-<버전>.exe 여야 합니다."; exit 1; fi
-if [ -n "$URL7" ]; then
-  echo "받는 중: $URL7"
-  rm -f "$SRC7"; curl -fL --retry 3 -o "$SRC7" "$URL7"
-elif [ -z "$SRC7_EXE" ]; then rm -f "$SRC7"
-fi
-MB7=0; GOT7=""; HIDE="WIN7"
-if [ -f "$SRC7" ]; then
-  GOT7=$(sha256sum "$SRC7" | cut -d' ' -f1)
-  if [ -n "$WANT7" ] && [ "$WANT7" != "-" ] && [ "$GOT7" != "$WANT7" ]; then echo "ERROR: checksum mismatch (Windows 7용 파일이 GitHub 에 올라간 파일과 다름)"; exit 1; fi
-  MB7=$(( ($(stat -c %s "$SRC7") + 524288) / 1048576 )); HIDE="NOWIN7"
-fi
-SIZE_MB=$(( ($(stat -c %s "$SRC") + 524288) / 1048576 ))
-
-mkdir -p "$ROOT/download"
-mv "$SRC" "$ROOT/download/1dollar-desk-setup.exe"
-if [ -n "$GOT7" ]; then mv "$SRC7" "$ROOT/download/1dollar-desk-setup-win7.exe"; chmod 644 "$ROOT/download/1dollar-desk-setup-win7.exe"
-else rm -f "$ROOT/download/1dollar-desk-setup-win7.exe"; fi
+D="$ROOT/download"; mkdir -p "$D"
+if [ -f "$ROOT/index.html" ]; then BK="$ROOT.bak.$(date +%Y%m%d-%H%M%S)"; mkdir -p "$BK"; cp -p "$ROOT"/*.html "$BK/"; echo "이전 홈페이지 화면 백업: $BK"; fi
+cp "$SRC_EXE" "$D/.cpp.new"; cp "$SRC_XP" "$D/.xp.new"; chmod 644 "$D/.cpp.new" "$D/.xp.new"
+mv "$D/.cpp.new" "$D/1dollar-desk-cpp-setup.exe"; mv "$D/.xp.new" "$D/1dollar-desk-setup-xp.exe"
 # 회사/학교 방화벽이 .exe 다운로드를 막는 경우를 위한 ZIP 사본 (압축 안에는 같은 exe)
-rm -f "$ROOT/download/1dollar-desk-setup.zip"
-python3 -m zipfile -c "$ROOT/download/1dollar-desk-setup.zip" "$ROOT/download/1dollar-desk-setup.exe"
-base64 -d <<'B64' | gunzip | sed -e "s/__VERSION__/$VER/g" -e "s/__SIZE_MB__/$SIZE_MB/g" -e "s/__SHA256__/$GOT/g" -e "/<!--$HIDE-->/d" > "$ROOT/index.html"
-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
-YhF9tAz38OvOiUjN8m9esuw/MvS/TwGEYHVIAAA=
+rm -f "$D/1dollar-desk-cpp-setup.zip"; python3 -m zipfile -c "$D/1dollar-desk-cpp-setup.zip" "$D/1dollar-desk-cpp-setup.exe"
+base64 -d <<'B64' | gunzip | fill > "$ROOT/index.html"
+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
 B64
-# 영어 페이지 (index.html 과 내용이 같아야 함. 한쪽을 고치면 다른 쪽도 고칠 것)
-base64 -d <<'B64' | gunzip | sed -e "s/__VERSION__/$VER/g" -e "s/__SIZE_MB__/$SIZE_MB/g" -e "s/__SHA256__/$GOT/g" -e "/<!--$HIDE-->/d" > "$ROOT/en.html"
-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
+base64 -d <<'B64' | gunzip | fill > "$ROOT/en.html"
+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
+Ujw99bq9K+XHzEN5/nko/m8B/w9sF6agPkAAAA==
 B64
-# 옛 Windows(XP, 7) 브라우저에 http 로 보여 주는 간단한 페이지
-base64 -d <<'B64' | gunzip | sed -e "s/__VERSION__/$VER/g" -e "s/__WIN7_MB__/$MB7/g" -e "s/__WIN7_SHA256__/$GOT7/g" -e "/<!--$HIDE-->/d" > "$ROOT/old.html"
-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
-Q01cko+5bPwvyj90RO/WswwAAA==
+base64 -d <<'B64' | gunzip | fill > "$ROOT/old.html"
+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
+fctAKicew+tuZvBX7j9tDPXW2w0AAA==
 B64
-chmod 755 "$ROOT" "$ROOT/download"; chmod 644 "$ROOT/index.html" "$ROOT/en.html" "$ROOT/old.html" "$ROOT/download/1dollar-desk-setup.exe" "$ROOT/download/1dollar-desk-setup.zip"
+# 게시판(board-setup.sh)을 아직 설치하지 않은 서버면 게시판 링크를 뺀다. 게시판을 설치하면 링크가 다시 들어간다
+[ -f "${UNIT:-/etc/systemd/system/1dollar-board.service}" ] || sed -i '/href="\/board"/d' "$ROOT/index.html"
+chmod 755 "$ROOT" "$D"; chmod 644 "$ROOT"/*.html "$D"/1dollar-desk-cpp-setup.*
 # 웹서버(Caddy) 설정: 이 서버에 있는 다른 주소(예: pos.1dollardesk.com)의 설정은 그대로 두고 아래 우리 주소만 갱신한다
 if [ -L "$CADDYFILE" ]; then CADDYFILE=$(readlink -f "$CADDYFILE"); fi
 base64 -d <<'B64' | gunzip > "$CADDYFILE.site"
@@ -433,5 +409,4 @@ else
     echo "ERROR: 웹서버가 새 설정을 받아들이지 않아 원래 설정으로 되돌렸습니다. 확인: sudo journalctl -u caddy -n 30"; exit 1
   fi
 fi
-if [ -z "$GOT7" ]; then echo "주의: 최신 릴리스에 1dollar-desk-setup-win7-<버전>.exe 가 없어 Windows 7·32비트용 다운로드를 숨겼습니다. 같은 릴리스에 올린 뒤 다시 실행하세요."; fi
-echo "== SITE DONE: 버전 $VER, 약 ${SIZE_MB}MB, SHA-256 $GOT =="
+echo "== SITE DONE: C++ $VER (약 ${SIZE_MB}MB, $GOT), XP $XVER (약 ${XMB}MB, $XGOT) =="
