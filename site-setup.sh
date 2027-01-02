@@ -322,18 +322,18 @@ chmod 755 "$ROOT" "$ROOT/download"; chmod 644 "$ROOT/index.html" "$ROOT/en.html"
 # 웹서버(Caddy) 설정: 이 서버에 있는 다른 주소(예: pos.1dollardesk.com)의 설정은 그대로 두고 아래 우리 주소만 갱신한다
 if [ -L "$CADDYFILE" ]; then CADDYFILE=$(readlink -f "$CADDYFILE"); fi
 base64 -d <<'B64' | gunzip > "$CADDYFILE.site"
-H4sIAAAAAAAC/41T0U4TQRR97n7FDbwAurstRsE+YUDjExKtESOmGbvTduN2ZzM7UhpsAtoYQqup
-UaTBVjGpgZg+NNjEPvBFneEfvLtdYkUUs8nu5s6ZM+fec2YcTCoyZoZYVsmcD95Z26EAEwlZ7cjP
-Hfm6q7bbJ5udJKhqc/CjLyt1ebAJqtKURxW4BOpVbdBtmrLaVns9+aUp3zXh5E1DtXrqYGNS8+2c
-SxwjYTHHIdyi/lMjwwqwrsU4XaXcp2mPs7USJKZnjDg+ieRsfDaulTWtWCyev82yOeSF8PykaZ4B
-rD/jdhk8ygvEpa4IaM6hmHvCsAAeEXkwh//Djzl1VlYEHVV3PY4gxgRMgblKuIk6R2VosWCAaZ9y
-5NFieUosyoNTY8v6PHMFytJTJY/qdzxhM9cHl/munc0i4C7NUs4p15eYY2dKuKLzqBRuv8VJ4de+
-hZuLD7VYGduxXV8Qx8Fjhi1ZrOg6jITtROePYE5FLNi+x3w7IAMiBMnkC9HIxuGB7SKJD8tL5gyo
-VgNU4yPIfk22jtVeV+1vyO33cDuVWroHarc7OOqi3aB2tkDW90FtIf7TlvrQC20CDAUMuhVZPTzZ
-GcmG/HoM8ntP7XZAtWsGyBcNedgPFpBbfjuUb+tDm0MCRMqXFS0o/Gn7ZYjqf8nMHHMsGE4izWmO
-rnlwHw3Sb+SwYxg77XYxBRNXV4zn11aMR/HE48kxHB9xLbwOIUHg4T+Nj815JEfRNnGOERisIrcF
-coUgExmNvCg4uPJbYE4duzAtEW4ejaMhljMniIwvGKdhMCLx6xeD/+dWXYlPB6xl7ScwIIyJMwQA
-AA==
+H4sIAAAAAAAC/41TXU8TQRR97v6KG3gBtLstfoA8YUDjEzZaI0ZMM3an7cbtzmZ2pDS1CWhjCEWD
+UaTBVjGpgZg+NNhEHvhFnel/8O52GypWMZvsbu6cOXPuPWfGwaAibaSJaRaNBf+dsWwKMBGX1Zb8
+0pJv2mqr2dtozYGq1rs/T2RlRx5ugKrU5XEFLoF6vd1t1w1Zbar9jvxal+/r0HtbU42OOlyf1Dwr
+6xBbj5vMtgk3qfdMT7M8lLQIp6uUezTlcrZWhPj0jB7DJz43G5uNaWVNKxQKo7eZFoecEK43Zxjn
+AKXn3CqDS3meONQRPs0IivmnDAvgEpEDo//f/xhT52WF0DN18dmrN2KIYkzAFBirhBsodFiHFvEn
+mPIoRyItkqPEpNw/NrIcXWCOQF3RZNGl0buusJjjgcM8x8pkEHCPZijnlEcTzLbSRVyJ8rAUbL/N
+Sf5s3+KtpUdapIz9WI4niG3jMf2eTFZwbEaCfsLzhzADEYuW5zLP8smACEHSuXw4s3F4aDlI4sFy
+wpgB1aiBqn0CebItG6dqv60O1uXWB7iTTCbug9prd4/b6Deo3U2QOwegNhH/eVN97AQ+AaYCuu2K
+rB71dofCIb+dgvzRUXstUM1tHeTLmjw68ReQW34/ku92+j4HBIiUryqaX/jT98sQ1v8Smnlmm9Cf
+RIrTLF1z4QEaFL2ZxY5hbNDtUhImrq3oL66v6I9j8SeTYzg+4ph4HwIC38N/Gh+Zd0mWom1ihBGY
+rAK3BHIFIAMZ9ZzI27jyW2AGjl2YlhC3gMbRAMuZ7UfGE4zTIBih+NLF4P+5Vldi0z5rWfsFJmoO
+DTQEAAA=
 B64
 if ! python3 - "$CADDYFILE" "$CADDYFILE.site" > "$CADDYFILE.new" <<'PY'
 import os, re, sys

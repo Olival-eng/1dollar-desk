@@ -5,7 +5,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = process.env.BOARD_PORT || 8090;
+const PORT = process.env.BOARD_PORT || 18490;
 const HOST = process.env.BOARD_HOST || '127.0.0.1';
 const FILE = process.env.BOARD_FILE || path.join(process.env.STATE_DIRECTORY || __dirname, 'board-data.json');
 const ADMIN_PW = process.env.BOARD_ADMIN_PW || '';
