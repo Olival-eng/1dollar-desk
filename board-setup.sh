@@ -349,7 +349,7 @@ fi
 # 첫 화면 위쪽에 "게시판" 버튼 (한국어, 영어 페이지). 예전 모양의 링크가 있으면 새 버튼으로 바꿈
 button() {
   [ -f "$1" ] || return 0
-  sed -i -e '/href="\/board"/d' -e 's|<nav class="lang"|<style>.right{flex-wrap:wrap}.lang a,.tag{white-space:nowrap}</style><a href="/board" style="display:inline-block;background:#f2b544;color:#141a24;font-weight:700;font-size:16px;line-height:1.4;text-decoration:none;padding:9px 20px;border-radius:8px;white-space:nowrap">'"$2"'</a>\n      &|' "$1"
+  sed -i -e '/href="\/board"/d' -e 's|^\( *\)\(.*<nav class="lang"\)|\1<style>.right{flex-wrap:wrap}.lang a,.tag{white-space:nowrap}</style><a href="/board" style="display:inline-block;background:#e3e7ee;color:#3a4a63;border:1px solid #c3cad5;font-weight:600;font-size:14px;line-height:1.4;text-decoration:none;padding:6px 16px;border-radius:6px;white-space:nowrap">'"$2"'</a>\n\1\2|' "$1"
   grep -q 'href="/board"' "$1" || echo "WARNING: could not add the board button to $1. https://1dollardesk.com/board still works. (화면에 버튼을 넣지 못했습니다)"
 }
 button "$ROOT/index.html" 게시판
