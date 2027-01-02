@@ -64,7 +64,7 @@ test('공지는 운영자만, 사칭과 자동 글과 연속 글 막기', async 
   assert((await a(url)).html.includes('공지 하나'));
   assert.equal((await a(url + '/unlock', { pw: '' })).to, url);
   assert.equal((await a(url + '/delete', { x: 1 })).code, 403);
-  assert.equal((await a('/board/new', ask({ name: '운영자' }))).code, 400);
+  for (const name of ['운영자', '1dollardesk.com']) assert.equal((await a('/board/new', ask({ name }))).code, 400);
   assert.equal((await a('/board/new', ask({ site: 'http://spam' }))).code, 400);
   assert.equal((await a('/board/new', ask(), { 'sec-fetch-site': 'cross-site' })).code, 403);
   const codes = []; for (let i = 0; i < 4; i++) codes.push((await a('/board/new', ask())).code);
