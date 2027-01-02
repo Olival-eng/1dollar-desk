@@ -319,33 +319,41 @@ if [ -z "$OK" ]; then
 fi
 fi
 
-# 웹서버 설정: 1dollardesk.com 의 /board 를 게시판 서버로 보냄
-if ! grep -q 'reverse_proxy @board 127.0.0.1:18490' "$CADDYFILE"; then
-  NEWPW=$(sed -n 's/^BOARD_ADMIN_PW=//p' "$ENVF") # 처음 열리는 때에는 비밀번호를 꼭 보여 줌 (앞선 실행이 중간에 멈췄을 수 있음)
-  python3 - "$CADDYFILE" > "$CADDYFILE.new" <<'PY' || { rm -f "$CADDYFILE.new"; exit 1; }
+# 웹서버 설정: 1dollardesk.com 의 /board 를 게시판 서버로 보내고, 홈페이지 화면은 브라우저가 늘 새것인지 확인하게 함 (옛 화면이 남지 않게)
+if ! grep -q 'reverse_proxy @board 127.0.0.1:18490' "$CADDYFILE"; then NEWPW=$(sed -n 's/^BOARD_ADMIN_PW=//p' "$ENVF"); fi # 처음 열리는 때에는 비밀번호를 꼭 보여 줌 (앞선 실행이 중간에 멈췄을 수 있음)
+python3 - "$CADDYFILE" > "$CADDYFILE.new" <<'PY' || { rm -f "$CADDYFILE.new"; exit 1; }
 import re, sys
 t = open(sys.argv[1], encoding="utf-8-sig").read()
 sys.stdout.reconfigure(encoding="utf-8")
-new, n = re.subn(r"(?m)^((?:https://)?1dollardesk\.com[ \t]*\{[ \t]*\r?\n)", lambda m: m[1] + "\t@board path /board /board/*\n\treverse_proxy @board 127.0.0.1:18490\n", t)
-if n != 1: sys.exit("ERROR: 웹서버 설정에서 1dollardesk.com 부분을 찾지 못해 바꾸지 않았습니다")
-sys.stdout.write(new)
+add = ""
+if "reverse_proxy @board 127.0.0.1:18490" not in t: add += "\t@board path /board /board/*\n\treverse_proxy @board 127.0.0.1:18490\n"
+if "header @html Cache-Control" not in t: add += "\t@html path / *.html\n\theader @html Cache-Control no-cache\n"
+if add:
+    t, n = re.subn(r"(?m)^((?:https://)?1dollardesk\.com[ \t]*\{[ \t]*\r?\n)", lambda m: m[1] + add, t)
+    if n != 1: sys.exit("ERROR: 1dollardesk.com block not found in the web server config. It was not changed. (웹서버 설정에서 1dollardesk.com 부분을 찾지 못해 바꾸지 않았습니다)")
+sys.stdout.write(t)
 PY
+if cmp -s "$CADDYFILE" "$CADDYFILE.new"; then rm -f "$CADDYFILE.new"
+else
   if [ -z "$SKIP_CADDY" ] && ! caddy validate --config "$CADDYFILE.new" --adapter caddyfile; then
-    rm -f "$CADDYFILE.new"; echo "ERROR: 새 웹서버 설정이 검사를 통과하지 못해 원래 설정을 그대로 두었습니다."; exit 1
+    rm -f "$CADDYFILE.new"; echo "ERROR: the new web server config is not valid, so the old one was kept. (새 웹서버 설정이 검사를 통과하지 못해 원래 설정을 그대로 두었습니다)"; exit 1
   fi
-  BAK="$CADDYFILE.bak.$(date +%Y%m%d-%H%M%S)"; cp -p "$CADDYFILE" "$BAK"; echo "이전 웹서버 설정 백업: $BAK"
+  BAK="$CADDYFILE.bak.$(date +%Y%m%d-%H%M%S)"; cp -p "$CADDYFILE" "$BAK"; echo "Backup of the old web server config (이전 웹서버 설정 백업): $BAK"
   chmod --reference="$CADDYFILE" "$CADDYFILE.new"; chown --reference="$CADDYFILE" "$CADDYFILE.new"
   mv "$CADDYFILE.new" "$CADDYFILE"
   if [ -z "$SKIP_CADDY" ] && ! systemctl reload caddy; then
-    cp -p "$BAK" "$CADDYFILE"; echo "ERROR: 웹서버가 새 설정을 받아들이지 않아 원래 설정으로 되돌렸습니다. 확인: sudo journalctl -u caddy -n 30"; exit 1
+    cp -p "$BAK" "$CADDYFILE"; echo "ERROR: the web server refused the new config, so the old one was restored. (웹서버가 새 설정을 받아들이지 않아 원래 설정으로 되돌렸습니다) Check: sudo journalctl -u caddy -n 30"; exit 1
   fi
 fi
 
-# 첫 화면 위쪽에 "게시판" 링크 (한국어 페이지)
-if ! grep -q 'href="/board"' "$ROOT/index.html"; then
-  sed -i 's|<nav class="lang"|<a class="tag" href="/board" style="text-decoration:none">게시판</a>\n      &|' "$ROOT/index.html"
-  grep -q 'href="/board"' "$ROOT/index.html" || echo "주의: 첫 화면에 게시판 링크를 넣지 못했습니다. 주소 https://1dollardesk.com/board 로는 열립니다."
-fi
+# 첫 화면 위쪽에 "게시판" 버튼 (한국어, 영어 페이지). 예전 모양의 링크가 있으면 새 버튼으로 바꿈
+button() {
+  [ -f "$1" ] || return 0
+  sed -i -e '/href="\/board"/d' -e 's|<nav class="lang"|<style>.right{flex-wrap:wrap}.lang a,.tag{white-space:nowrap}</style><a href="/board" style="display:inline-block;background:#f2b544;color:#141a24;font-weight:700;font-size:16px;line-height:1.4;text-decoration:none;padding:9px 20px;border-radius:8px;white-space:nowrap">'"$2"'</a>\n      &|' "$1"
+  grep -q 'href="/board"' "$1" || echo "WARNING: could not add the board button to $1. https://1dollardesk.com/board still works. (화면에 버튼을 넣지 못했습니다)"
+}
+button "$ROOT/index.html" 게시판
+button "$ROOT/en.html" Board
 echo "== BOARD DONE: https://1dollardesk.com/board =="
 echo "Admin login (운영자 로그인): https://1dollardesk.com/board/admin"
 if [ -n "$NEWPW" ]; then echo "Admin password (운영자 비밀번호): $NEWPW"; else echo "Admin password: see it with  sudo cat $ENVF  (운영자 비밀번호는 전과 같음)"; fi
