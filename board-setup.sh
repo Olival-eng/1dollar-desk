@@ -320,7 +320,7 @@ fi
 fi
 
 # 웹서버 설정: 1dollardesk.com 의 /board 를 게시판 서버로 보냄
-if ! grep -q '127.0.0.1:18490' "$CADDYFILE"; then
+if ! grep -q 'reverse_proxy @board 127.0.0.1:18490' "$CADDYFILE"; then
   NEWPW=$(sed -n 's/^BOARD_ADMIN_PW=//p' "$ENVF") # 처음 열리는 때에는 비밀번호를 꼭 보여 줌 (앞선 실행이 중간에 멈췄을 수 있음)
   python3 - "$CADDYFILE" > "$CADDYFILE.new" <<'PY' || { rm -f "$CADDYFILE.new"; exit 1; }
 import re, sys
