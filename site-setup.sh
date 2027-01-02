@@ -292,8 +292,9 @@ UbEiAPY2ZllHiQJdRlxSkKzCCi9Q0c1l3xbRYIID0OuBb10XmEoLGYKCLEYDd8/LOShQLyecxJ8a
 Bl5FOyicTBU1arndiMKrl8gXYMPH9+FzWYq98gOXrqhkkuKxUR2wfN74fblkblr9+XqvasYGaqqG
 fctAKicew+tuZvBX7j9tDPXW2w0AAA==
 B64
-# 게시판(board-setup.sh)을 아직 설치하지 않은 서버면 게시판 링크를 뺀다. 게시판을 설치하면 링크가 다시 들어간다
-[ -f "${UNIT:-/etc/systemd/system/1dollar-board.service}" ] || sed -i '/href="\/board"/d' "$ROOT/index.html"
+# 게시판(board-setup.sh) 연결은 지금 웹서버 설정에 있는 포트 그대로 둔다. 아직 게시판이 없으면 링크와 연결을 빼고, 나중에 board-setup.sh 가 넣는다
+BOARD=$(grep -Eo 'reverse_proxy[[:space:]]+@board[[:space:]]+[^[:space:]]+' "$CADDYFILE" 2>/dev/null | awk 'NR==1{print $3}' || true)
+[ -n "$BOARD" ] || sed -i '/href="\/board"/d' "$ROOT/index.html"
 chmod 755 "$ROOT" "$D"; chmod 644 "$ROOT"/*.html "$D"/1dollar-desk-cpp-setup.*
 # 웹서버(Caddy) 설정: 이 서버에 있는 다른 주소(예: pos.1dollardesk.com)의 설정은 그대로 두고 아래 우리 주소만 갱신한다
 if [ -L "$CADDYFILE" ]; then CADDYFILE=$(readlink -f "$CADDYFILE"); fi
@@ -311,6 +312,7 @@ rnlwHw3Sb+SwYxg77XYxBRNXV4zn11aMR/HE48kxHB9xLbwOIUHg4T+Nj815JEfRNnGOERisIrcF
 coUgExmNvCg4uPJbYE4duzAtEW4ejaMhljMniIwvGKdhMCLx6xeD/+dWXYlPB6xl7ScwIIyJMwQA
 AA==
 B64
+if [ -n "$BOARD" ]; then sed -i "s|\(reverse_proxy @board \).*|\1$BOARD|" "$CADDYFILE.site"; else sed -i '/@board/d' "$CADDYFILE.site"; fi
 if ! python3 - "$CADDYFILE" "$CADDYFILE.site" > "$CADDYFILE.new" <<'PY'
 import os, re, sys
 cur_path, site_path = sys.argv[1:]
