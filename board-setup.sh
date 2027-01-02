@@ -4,7 +4,8 @@
 # 운영자 비밀번호 바꾸기: sudo BOARD_ADMIN_PW='새 비밀번호' bash board-setup.sh
 # 아래 BOARDJS 묶음은 저장소의 server/board.js 와 같음
 set -e
-DEST="${DEST:-/opt/1dollar-desk/board}"
+DEST="${DEST:-/usr/local/lib/1dollar-board}" # 서비스 전용 계정이 읽을 수 있는 곳이어야 함
+SIGNAL_UNIT="${SIGNAL_UNIT:-/etc/systemd/system/1dollar-signal.service}"
 ENVF="${ENVF:-/etc/1dollar-board.env}"
 UNIT="${UNIT:-/etc/systemd/system/1dollar-board.service}"
 ROOT="${SITE_ROOT:-/var/www/1dollardesk}"
@@ -14,7 +15,13 @@ if [ -L "$CADDYFILE" ]; then CADDYFILE=$(readlink -f "$CADDYFILE"); fi
 case "$BOARD_ADMIN_PW" in *[!A-Za-z0-9._@%+=-]*) echo "ERROR: 운영자 비밀번호에는 영문, 숫자, . _ @ % + = - 만 쓸 수 있습니다."; exit 1;; esac
 if [ -n "$BOARD_ADMIN_PW" ] && [ "${#BOARD_ADMIN_PW}" -lt 10 ]; then echo "ERROR: 운영자 비밀번호는 10자 이상이어야 합니다."; exit 1; fi
 
-mkdir -p "$DEST"
+# 원격 접속 서버가 쓰는 node 를 그대로 씀. 개인 폴더에 있으면 서비스 계정이 못 읽으므로 복사해서 씀
+install -d -m 755 "$DEST"
+NODE="${NODE:-$(sed -n 's/^ExecStart=[-@:+!]*\([^ ]*node\)\( .*\)\{0,1\}$/\1/p' "$SIGNAL_UNIT" 2>/dev/null | head -1)}"
+if [ ! -x "$NODE" ]; then NODE=$(command -v node || command -v nodejs || true); fi
+if [ -z "$NODE" ]; then echo "ERROR: node not found. Nothing was changed on the homepage. (node 를 찾지 못했습니다)"; exit 1; fi
+NODE=$(readlink -f "$NODE")
+case "$NODE" in /home/*|/root/*) install -m 755 "$NODE" "$DEST/node"; NODE="$DEST/node";; esac
 cat > "$DEST/board.js" <<'BOARDJS'
 // 홈페이지 게시판 (공지 + 사용자 문의). 시그널링 서버와 따로 도는 작은 서버라, 다시 시작해도 원격 접속에 영향이 없음.
 // 외부 모듈과 브라우저 스크립트를 쓰지 않음. 글은 JSON 파일 하나에 저장.
@@ -23,7 +30,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
-const PORT = process.env.BOARD_PORT || 8090;
+const PORT = process.env.BOARD_PORT || 18490;
 const HOST = process.env.BOARD_HOST || '127.0.0.1';
 const FILE = process.env.BOARD_FILE || path.join(process.env.STATE_DIRECTORY || __dirname, 'board-data.json');
 const ADMIN_PW = process.env.BOARD_ADMIN_PW || '';
@@ -271,6 +278,7 @@ if [ -n "$BOARD_ADMIN_PW" ] || [ ! -f "$ENVF" ]; then
   ( umask 077; echo "BOARD_ADMIN_PW=$NEWPW" > "$ENVF" )
 fi
 chmod 600 "$ENVF"
+if [ "$DEST" != /opt/1dollar-desk/board ] && [ -f /opt/1dollar-desk/board/board.js ]; then rm -f /opt/1dollar-desk/board/board.js; rmdir /opt/1dollar-desk/board 2>/dev/null || true; fi # 첫 판이 두던 곳
 
 if [ -z "$SKIP_SYSTEMD" ]; then
 cat > "$UNIT" <<UNITEOF
@@ -280,11 +288,11 @@ After=network.target
 
 [Service]
 WorkingDirectory=$DEST
-Environment=BOARD_PORT=8090 BOARD_HOST=127.0.0.1 NODE_ENV=production
+Environment=BOARD_PORT=18490 BOARD_HOST=127.0.0.1 NODE_ENV=production
 EnvironmentFile=$ENVF
 StateDirectory=1dollar-board
 StateDirectoryMode=0700
-ExecStart=/usr/bin/node board.js
+ExecStart=$NODE $DEST/board.js
 Restart=always
 RestartSec=2
 DynamicUser=yes
@@ -299,36 +307,53 @@ systemctl daemon-reload
 systemctl enable -q 1dollar-board
 systemctl restart 1dollar-board
 OK=""
-for i in 1 2 3 4 5 6 7 8 9 10; do if curl -fs -o /dev/null http://127.0.0.1:8090/board; then OK=1; break; fi; sleep 1; done
-if [ -z "$OK" ]; then echo "ERROR: 게시판 서버가 켜지지 않았습니다. 홈페이지는 바꾸지 않았습니다. 확인: sudo journalctl -u 1dollar-board -n 30"; exit 1; fi
+for i in $(seq 20); do if curl -fs http://127.0.0.1:18490/board | grep -q "1달러데스크 게시판"; then OK=1; break; fi; sleep 1; done
+if [ -z "$OK" ]; then
+  echo "ERROR: board server did not start. Homepage was not changed. (게시판 서버가 켜지지 않았습니다. 홈페이지는 그대로입니다)"
+  echo "----- send this part to Claude -----"
+  echo "node: $NODE $("$NODE" -v 2>&1 | head -1)"
+  systemctl show 1dollar-board -p ActiveState -p SubState -p Result -p ExecMainStatus 2>&1 || true
+  ss -ltnp 2>/dev/null | grep ':18490 ' || echo "port 18490: nobody is listening"
+  journalctl -u 1dollar-board -n 15 --no-pager -o cat 2>&1 || true
+  exit 1
+fi
 fi
 
-# 웹서버 설정: 1dollardesk.com 의 /board 를 게시판 서버로 보냄
-if ! grep -q '127.0.0.1:8090' "$CADDYFILE"; then
-  python3 - "$CADDYFILE" > "$CADDYFILE.new" <<'PY' || { rm -f "$CADDYFILE.new"; exit 1; }
+# 웹서버 설정: 1dollardesk.com 의 /board 를 게시판 서버로 보내고, 홈페이지 화면은 브라우저가 늘 새것인지 확인하게 함 (옛 화면이 남지 않게)
+if ! grep -q 'reverse_proxy @board 127.0.0.1:18490' "$CADDYFILE"; then NEWPW=$(sed -n 's/^BOARD_ADMIN_PW=//p' "$ENVF"); fi # 처음 열리는 때에는 비밀번호를 꼭 보여 줌 (앞선 실행이 중간에 멈췄을 수 있음)
+python3 - "$CADDYFILE" > "$CADDYFILE.new" <<'PY' || { rm -f "$CADDYFILE.new"; exit 1; }
 import re, sys
 t = open(sys.argv[1], encoding="utf-8-sig").read()
 sys.stdout.reconfigure(encoding="utf-8")
-new, n = re.subn(r"(?m)^((?:https://)?1dollardesk\.com[ \t]*\{[ \t]*\r?\n)", lambda m: m[1] + "\t@board path /board /board/*\n\treverse_proxy @board 127.0.0.1:8090\n", t)
-if n != 1: sys.exit("ERROR: 웹서버 설정에서 1dollardesk.com 부분을 찾지 못해 바꾸지 않았습니다")
-sys.stdout.write(new)
+add = ""
+if "reverse_proxy @board 127.0.0.1:18490" not in t: add += "\t@board path /board /board/*\n\treverse_proxy @board 127.0.0.1:18490\n"
+if "header @html Cache-Control" not in t: add += "\t@html path / *.html\n\theader @html Cache-Control no-cache\n"
+if add:
+    t, n = re.subn(r"(?m)^((?:https://)?1dollardesk\.com[ \t]*\{[ \t]*\r?\n)", lambda m: m[1] + add, t)
+    if n != 1: sys.exit("ERROR: 1dollardesk.com block not found in the web server config. It was not changed. (웹서버 설정에서 1dollardesk.com 부분을 찾지 못해 바꾸지 않았습니다)")
+sys.stdout.write(t)
 PY
+if cmp -s "$CADDYFILE" "$CADDYFILE.new"; then rm -f "$CADDYFILE.new"
+else
   if [ -z "$SKIP_CADDY" ] && ! caddy validate --config "$CADDYFILE.new" --adapter caddyfile; then
-    rm -f "$CADDYFILE.new"; echo "ERROR: 새 웹서버 설정이 검사를 통과하지 못해 원래 설정을 그대로 두었습니다."; exit 1
+    rm -f "$CADDYFILE.new"; echo "ERROR: the new web server config is not valid, so the old one was kept. (새 웹서버 설정이 검사를 통과하지 못해 원래 설정을 그대로 두었습니다)"; exit 1
   fi
-  BAK="$CADDYFILE.bak.$(date +%Y%m%d-%H%M%S)"; cp -p "$CADDYFILE" "$BAK"; echo "이전 웹서버 설정 백업: $BAK"
+  BAK="$CADDYFILE.bak.$(date +%Y%m%d-%H%M%S)"; cp -p "$CADDYFILE" "$BAK"; echo "Backup of the old web server config (이전 웹서버 설정 백업): $BAK"
   chmod --reference="$CADDYFILE" "$CADDYFILE.new"; chown --reference="$CADDYFILE" "$CADDYFILE.new"
   mv "$CADDYFILE.new" "$CADDYFILE"
   if [ -z "$SKIP_CADDY" ] && ! systemctl reload caddy; then
-    cp -p "$BAK" "$CADDYFILE"; echo "ERROR: 웹서버가 새 설정을 받아들이지 않아 원래 설정으로 되돌렸습니다. 확인: sudo journalctl -u caddy -n 30"; exit 1
+    cp -p "$BAK" "$CADDYFILE"; echo "ERROR: the web server refused the new config, so the old one was restored. (웹서버가 새 설정을 받아들이지 않아 원래 설정으로 되돌렸습니다) Check: sudo journalctl -u caddy -n 30"; exit 1
   fi
 fi
 
-# 첫 화면 위쪽에 "게시판" 링크 (한국어 페이지)
-if ! grep -q 'href="/board"' "$ROOT/index.html"; then
-  sed -i 's|<nav class="lang"|<a class="tag" href="/board" style="text-decoration:none">게시판</a>\n      &|' "$ROOT/index.html"
-  grep -q 'href="/board"' "$ROOT/index.html" || echo "주의: 첫 화면에 게시판 링크를 넣지 못했습니다. 주소 https://1dollardesk.com/board 로는 열립니다."
-fi
+# 첫 화면 위쪽에 "게시판" 버튼 (한국어, 영어 페이지). 예전 모양의 링크가 있으면 새 버튼으로 바꿈
+button() {
+  [ -f "$1" ] || return 0
+  sed -i -e '/href="\/board"/d' -e 's|<nav class="lang"|<style>.right{flex-wrap:wrap}.lang a,.tag{white-space:nowrap}</style><a href="/board" style="display:inline-block;background:#f2b544;color:#141a24;font-weight:700;font-size:16px;line-height:1.4;text-decoration:none;padding:9px 20px;border-radius:8px;white-space:nowrap">'"$2"'</a>\n      &|' "$1"
+  grep -q 'href="/board"' "$1" || echo "WARNING: could not add the board button to $1. https://1dollardesk.com/board still works. (화면에 버튼을 넣지 못했습니다)"
+}
+button "$ROOT/index.html" 게시판
+button "$ROOT/en.html" Board
 echo "== BOARD DONE: https://1dollardesk.com/board =="
-echo "운영자 로그인: https://1dollardesk.com/board/admin"
-if [ -n "$NEWPW" ]; then echo "운영자 비밀번호: $NEWPW"; else echo "운영자 비밀번호: 전과 같음 (보기: sudo cat $ENVF)"; fi
+echo "Admin login (운영자 로그인): https://1dollardesk.com/board/admin"
+if [ -n "$NEWPW" ]; then echo "Admin password (운영자 비밀번호): $NEWPW"; else echo "Admin password: see it with  sudo cat $ENVF  (운영자 비밀번호는 전과 같음)"; fi

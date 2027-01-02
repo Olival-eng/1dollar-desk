@@ -299,18 +299,18 @@ chmod 755 "$ROOT" "$D"; chmod 644 "$ROOT"/*.html "$D"/1dollar-desk-cpp-setup.*
 # 웹서버(Caddy) 설정: 이 서버에 있는 다른 주소(예: pos.1dollardesk.com)의 설정은 그대로 두고 아래 우리 주소만 갱신한다
 if [ -L "$CADDYFILE" ]; then CADDYFILE=$(readlink -f "$CADDYFILE"); fi
 base64 -d <<'B64' | gunzip > "$CADDYFILE.site"
-H4sIAAAAAAAC/41T0U4TQRR97n7FDbwAurstRsE+YUDjExKtESOmGbvTduN2ZzM7UhpsAtoYQqup
-UaTBVjGpgZg+NNjEPvBFneEfvLtdYkUUs8nu5s6ZM+fec2YcTCoyZoZYVsmcD95Z26EAEwlZ7cjP
-Hfm6q7bbJ5udJKhqc/CjLyt1ebAJqtKURxW4BOpVbdBtmrLaVns9+aUp3zXh5E1DtXrqYGNS8+2c
-SxwjYTHHIdyi/lMjwwqwrsU4XaXcp2mPs7USJKZnjDg+ieRsfDaulTWtWCyev82yOeSF8PykaZ4B
-rD/jdhk8ygvEpa4IaM6hmHvCsAAeEXkwh//Djzl1VlYEHVV3PY4gxgRMgblKuIk6R2VosWCAaZ9y
-5NFieUosyoNTY8v6PHMFytJTJY/qdzxhM9cHl/munc0i4C7NUs4p15eYY2dKuKLzqBRuv8VJ4de+
-hZuLD7VYGduxXV8Qx8Fjhi1ZrOg6jITtROePYE5FLNi+x3w7IAMiBMnkC9HIxuGB7SKJD8tL5gyo
-VgNU4yPIfk22jtVeV+1vyO33cDuVWroHarc7OOqi3aB2tkDW90FtIf7TlvrQC20CDAUMuhVZPTzZ
-GcmG/HoM8ntP7XZAtWsGyBcNedgPFpBbfjuUb+tDm0MCRMqXFS0o/Gn7ZYjqf8nMHHMsGE4izWmO
-rnlwHw3Sb+SwYxg77XYxBRNXV4zn11aMR/HE48kxHB9xLbwOIUHg4T+Nj815JEfRNnGOERisIrcF
-coUgExmNvCg4uPJbYE4duzAtEW4ejaMhljMniIwvGKdhMCLx6xeD/+dWXYlPB6xl7ScwIIyJMwQA
-AA==
+H4sIAAAAAAAC/41TXU8TQRR97v6KG3gBtLstflD7hAGNT0i0RowYMnan7cbtzmZ2pDS1CWhjCK2m
+RpEGi2KCgZg+NNhEHvhFneE/eHe7tQhVzCb7MXPu2XvuOTMKBhVpI01Ms2jM+PeMZVOAsbistuSX
+lnzTVht7J2utJKhqs/vzSFbqcn8NVKUpDytwCdTrWrfdNGR1T2135NemfN+Ek7cNtdNR+6vjmmdl
+HWLrcZPZNuEm9Z7paZaHkhbhdJlyjy65nK0UIT45pcfwiicTsURMK2taoVAYXmZaHHJCuF7SMM4A
+Ss+5VQaX8jxxqCN8miEU0zmRt8ElIgcGTOj+lxbJUWJSDr29GZLO0egMcwRnNjgsmvYXsPIpQ6qw
+tPfeexgTZwWF0IGueOLqjRiiGBMwAcYy4QZKPK1Ai/izX/IoR6LfHWHDkYWgF1QUTRVdGr3rCos5
+HjbmOVYmg4B7NEM5pzw6z2wrXfRb5uFSUH6bk/ygbvbW3CMtUkY9luMJYtv4m54mkxUcm5FAT38i
+A0y/iVnLc5ln+WRAhMDZ5MNpj8JDy0ESDxbmjSlQOw1QjU8gj2py51htt9Xuqtz4AHdSqfn7oLba
+3cM2JgXU5jrI+i6odcR/XlcfO4HDgHmCbrsiqwcnm6diJb8dg/zRUVstUHs1HeTLhjw48jeQW34/
+kO/qvYQEBIiUryqav3A+MZchXP9L3KaZbUJvEkucZumKCw/QoOjNLCqGkb7auRSMXVvUX1xf1B/H
+4k/GR3B8xDHxJAUEvof/ND4y7ZIsRdvEECMwWQVuCeQKQAYyhqH9MzB9xy5MS4g7l3JPME6DYITN
+ly4G/8+BvBKb9FnL2i9ol7wlbgQAAA==
 B64
 if [ -n "$BOARD" ]; then sed -i "s|\(reverse_proxy @board \).*|\1$BOARD|" "$CADDYFILE.site"; else sed -i '/@board/d' "$CADDYFILE.site"; fi
 if ! python3 - "$CADDYFILE" "$CADDYFILE.site" > "$CADDYFILE.new" <<'PY'
